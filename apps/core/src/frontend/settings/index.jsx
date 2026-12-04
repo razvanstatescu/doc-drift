@@ -286,7 +286,7 @@ const App = () => {
           <Text>
             {connected
               ? 'The relay is sending merged pull requests. Details are under Bitbucket relay below.'
-              : 'Install the Doc Drift Bitbucket relay in your workspace. Paste the ingest URL and a secret from Bitbucket relay below into its settings, then send a test ping.'}
+              : 'Install the Doc Drift relay in your Bitbucket workspace. Paste the ingest URL and a secret from Bitbucket relay below into its settings, then send a test ping.'}
           </Text>
         </Step>
         <Step n={2} title="Anchor pages" done={anchoredPages > 0}>
@@ -334,7 +334,7 @@ const App = () => {
             <Text>{`Repositories seen: ${conn.repos.map((r) => r.repo).join(', ')}`}</Text>
           ) : null}
         </Stack>
-        <Text>Install the Doc Drift Bitbucket relay in your workspace, then paste this URL and the secret into its settings.</Text>
+        <Text>Install the Doc Drift relay in your Bitbucket workspace, then paste this URL and the secret into its settings.</Text>
         <Heading size="xxsmall" as="h3">Ingest URL</Heading>
         <CodeBlock text={String(data.ingestUrl || '')} language="text" shouldWrapLongLines />
         <Heading size="xxsmall" as="h3">Relay secret</Heading>
@@ -348,7 +348,7 @@ const App = () => {
         )}
         {newSecret ? (
           <SectionMessage appearance="warning" title="Copy this secret now. It is shown only once.">
-            <Code>{newSecret}</Code>
+            <CodeBlock text={String(newSecret)} language="text" shouldWrapLongLines />
           </SectionMessage>
         ) : null}
         <ButtonGroup>

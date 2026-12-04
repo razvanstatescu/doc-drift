@@ -447,6 +447,8 @@ export async function spaceDashboard(rawSpaceKey: string, reader: Requester, spa
     pages,
     owners: owners.map((o) => ({ ownerId: o.ownerId, ownerName: o.ownerId ? (names.get(o.ownerId) ?? null) : null, open: o.open, pages: o.pages })),
     truncated: listing.truncated,
+    // B10 (UI review 2026-12-04): an unwatched space says so instead of "No drift in X this week".
+    space: { key: spaceKey, watched: spaceWatched(await getSettings(), spaceKey) },
   };
 }
 

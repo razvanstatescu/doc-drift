@@ -10,7 +10,7 @@ modules:
       resolver:
         function: settings-resolver
       render: native
-      title: Doc Drift Relay
+      title: Doc Drift relay
   function:
     - key: on-merged
       handler: index.onMerged

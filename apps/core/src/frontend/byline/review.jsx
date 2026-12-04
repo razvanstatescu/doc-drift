@@ -18,6 +18,7 @@ import {
   LoadingButton,
   Lozenge,
   RadioGroup,
+  ErrorMessage,
   SectionMessage,
   Select,
   Stack,
@@ -25,7 +26,7 @@ import {
   Text,
   Textfield,
 } from '@forge/react';
-import { COPY, acceptAllHelp, dismissConfirm, dismissHelp, quickFixSource, showAll } from '../shared/copy';
+import { COPY, acceptAllHelp, dismissConfirm, dismissHelp, quickFixSource, showAll, snoozedUntilText } from '../shared/copy';
 import { CodeText, ErrorState, Loading, Muted, Notice, SPACE, Section, SeverityLozenge, cardStyle } from '../shared/components';
 import { excerptBlocks } from '../shared/excerpt';
 import { PROPOSE_FIX_HELP, diffText, fixAttribution, groupBySection, proposalSource } from '../shared/fix';
@@ -231,16 +232,17 @@ function ProposalRow({ proposal, events, canAccept, busy, onAccept, onReject, gr
  * have several, with "Accept all for this section"). With no drafts and `onProposeFix`, it offers
  * Propose fix instead. Accepting writes the page `asUser()` with a version message naming the PR.
  */
-export function ProposedFixSection({ proposals, events, caps, busy, onAccept, onReject, onAcceptAll, onProposeFix }) {
+export function ProposedFixSection({ proposals, events, caps, busy, onAccept, onReject, onAcceptAll, onProposeFix, rovoOff = false }) {
   const has = Boolean(proposals?.length);
   if (!has && !onProposeFix) return null;
   const canAccept = Boolean(caps?.acceptFix);
   if (!has) {
     return (
       <Section title={COPY.proposedFix}>
-        <Muted>{PROPOSE_FIX_HELP}</Muted>
+        {/* B4 (UI review 2026-12-04): say up front when Rovo is off, next to the button, not after a click. */}
+        <Muted>{rovoOff ? `${COPY.rovoOff} ${COPY.rovoOffBody}` : PROPOSE_FIX_HELP}</Muted>
         <Inline>
-          <LoadingButton isLoading={busy === 'propose'} isDisabled={!caps?.proposeFix || Boolean(busy)} onClick={onProposeFix}>
+          <LoadingButton isLoading={busy === 'propose'} isDisabled={!caps?.proposeFix || Boolean(busy) || rovoOff} onClick={onProposeFix}>
             {COPY.proposeFix}
           </LoadingButton>
         </Inline>
@@ -516,6 +518,7 @@ export function JiraTaskSection({ pageId, followUps, disabled }) {
           <Stack space={SPACE.tight}>
             <Label labelFor="dds-jira-summary">{COPY.jiraSummary}</Label>
             <Textfield id="dds-jira-summary" value={summary} isInvalid={summaryBad} maxLength={255} onChange={(e) => setSummary(e.target.value)} isDisabled={phase === 'creating'} />
+            {summaryBad ? <ErrorMessage>{COPY.jiraSummaryInvalid}</ErrorMessage> : null}
           </Stack>
           {error ? <ErrorState title={COPY.jiraFailed} body={errorText(error)} /> : null}
           <Inline space={SPACE.row}>
@@ -558,6 +561,8 @@ export function JiraTaskSection({ pageId, followUps, disabled }) {
  * action callbacks. `onAcceptAllFix()` with no arguments accepts every draft in page order.
  */
 export function ReviewPanel({
+  snoozedUntil = null,
+  rovoOff = false,
   events,
   allEvents,
   affectedSections,
@@ -629,6 +634,7 @@ export function ReviewPanel({
         onReject={onRejectFix}
         onAcceptAll={onAcceptSectionFix}
         onProposeFix={onProposeFix}
+        rovoOff={rovoOff}
       />
 
       <RenamedAnchors proposals={renameProposals} canEdit={caps.editAnchors} busy={busy} onAccept={onAcceptRename} onKeep={onRejectRename} />
@@ -654,8 +660,8 @@ export function ReviewPanel({
             <Button isDisabled={!caps.dismiss || Boolean(busy)} onClick={() => setDismissing(true)}>
               {COPY.dismiss}
             </Button>
-            <LoadingButton isLoading={busy === 'snooze'} isDisabled={!caps.snooze || Boolean(busy)} onClick={onSnooze}>
-              {COPY.snooze}
+            <LoadingButton isLoading={busy === 'snooze'} isDisabled={!caps.snooze || Boolean(busy) || Boolean(snoozedUntil)} onClick={onSnooze}>
+              {snoozedUntil ? snoozedUntilText(snoozedUntil) : COPY.snooze}
             </LoadingButton>
             <LoadingButton appearance={hasDraft ? 'default' : 'primary'} isLoading={busy === 'verify'} isDisabled={!caps.verify || Boolean(busy)} onClick={onVerify}>
               {COPY.markVerified}

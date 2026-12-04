@@ -67,6 +67,14 @@ const App = () => {
   const [notice, setNoticeRaw] = useState(null);
   const setNotice = useCallback((n) => setNoticeRaw(withId(n)), []);
   const [busy, setBusy] = useState('');
+  // B4: Rovo off is known before anyone clicks Propose fix (null while unknown: the button stays on).
+  const [rovoOff, setRovoOff] = useState(false);
+  useEffect(() => {
+    rovo
+      .isEnabled()
+      .then((on) => setRovoOff(on === false))
+      .catch(() => setRovoOff(false));
+  }, []);
 
   const load = useCallback(async () => {
     if (!pageId) return;
@@ -334,6 +342,8 @@ const App = () => {
 
   const review = (
     <ReviewPanel
+      snoozedUntil={snoozedUntil}
+      rovoOff={rovoOff}
       events={events}
       allEvents={allEvents}
       affectedSections={data.affectedSections || EMPTY}

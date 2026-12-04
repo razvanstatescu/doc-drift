@@ -102,6 +102,7 @@ export const COPY = {
   saveFailed: "Couldn't save the anchors.",
   anchorsRemoved: 'Anchors removed. This page is Unanchored.',
   nothingToSave: 'Nothing to save. Pick a suggestion or add an anchor.',
+  jiraSummaryInvalid: 'Write a summary of 1 to 255 characters.',
   seededChange: 'Seeded demo pull request. It is not in Bitbucket.',
 
   // Dashboard

@@ -2,7 +2,7 @@
 // dashboard (F8) call it. Every user-facing read goes asUser; app-owned state is written asApp only
 // after the clicking user's rights are checked asUser with GET /pages/{id}/operations (D15).
 // Restricted pages are unsupported (D20): if the user can see a page and the app can't, it is restricted.
-import api from '@forge/api';
+import api, { route } from '@forge/api';
 import Resolver from '@forge/resolver';
 import { PAGE_STATE_LABELS } from '@dds/shared';
 import { anchorLabel, normalizeAnchor, type AnchorInput } from '../lib/anchors';
@@ -256,8 +256,28 @@ resolver.define('load', async ({ context }) => {
 });
 
 /** Validates one anchor typed in the manual form, so the modal can show the error inline. */
+/**
+ * Security review 2026-12-04 (finding 1): a Jira anchor shows the issue's changes (summary, status,
+ * versions) to anyone who can view the page. So the person adding it must be able to see the issue:
+ * Jira answers 404 for an issue the user can't browse. Other failures (Jira not connected, a network
+ * error) don't block saving: the anchor then simply finds no changes.
+ */
+async function jiraIssueHidden(key: string): Promise<boolean> {
+  try {
+    const res = await api.asUser().requestJira(route`/rest/api/3/issue/${key}?fields=summary`, { headers: { Accept: 'application/json' } });
+    return res.status === 404 || res.status === 403;
+  } catch {
+    return false;
+  }
+}
+
+const hiddenIssueMessage = (key: string) => `You can't see ${key} in Jira, or it doesn't exist. Anchor an issue you can open.`;
+
 resolver.define('checkAnchor', async ({ payload }) => {
   const r = normalizeAnchor((payload ?? {}) as AnchorInput);
+  if (r.ok && r.value.anchorType === 'jira' && r.value.jiraKey && (await jiraIssueHidden(r.value.jiraKey))) {
+    return { ok: false, error: hiddenIssueMessage(r.value.jiraKey) };
+  }
   return r.ok ? { ok: true, anchor: { ...r.value, label: anchorLabel(r.value) }, ...(r.warning && { warning: r.warning }) } : r;
 });
 
@@ -275,6 +295,17 @@ resolver.define('save', async ({ payload, context }) => {
   if (await appCannotRead(pageId)) return { ok: false, restricted: true, message: MESSAGES.restricted };
 
   const anchors = Array.isArray((payload as { anchors?: unknown })?.anchors) ? ((payload as { anchors: AnchorInput[] }).anchors) : [];
+  // New Jira anchors only: an issue that was anchored before stays, even if it is restricted later.
+  await ensureSchema();
+  const existing = new Set((await bindingsForPage(pageId)).filter((b) => b.anchorType === 'jira').map((b) => b.jiraKey));
+  const errors: { index: number; error: string }[] = [];
+  for (const [index, a] of anchors.entries()) {
+    const n = normalizeAnchor(a);
+    if (n.ok && n.value.anchorType === 'jira' && n.value.jiraKey && !existing.has(n.value.jiraKey) && (await jiraIssueHidden(n.value.jiraKey))) {
+      errors.push({ index, error: hiddenIssueMessage(n.value.jiraKey) });
+    }
+  }
+  if (errors.length > 0) return { ok: false, errors, message: errors[0]!.error };
   const result = await saveBindings({
     pageId,
     spaceKey: ctx.extension?.space?.key ?? null,

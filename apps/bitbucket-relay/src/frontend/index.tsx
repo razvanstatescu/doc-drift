@@ -56,9 +56,9 @@ function ago(iso: string | undefined): string {
   const seconds = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
   if (seconds < 60) return 'just now';
   const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 60) return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'} ago`;
   const hours = Math.round(minutes / 60);
-  if (hours < 48) return `${hours} h ago`;
+  if (hours < 48) return `${hours} ${hours === 1 ? 'hour' : 'hours'} ago`;
   return `${Math.round(hours / 24)} days ago`;
 }
 
@@ -167,7 +167,7 @@ const App = () => {
   return (
     <Stack space="space.300">
       <Stack space="space.100">
-        <Heading size="medium">Doc Drift Relay</Heading>
+        <Heading size="medium" as="h2">Doc Drift relay</Heading>
         <Text>
           When a pull request merges into a repository's main branch, this app sends its changed files to Doc Drift
           in Confluence. Doc Drift then flags the pages anchored to those files. Merges into other
@@ -236,8 +236,8 @@ const App = () => {
       ) : null}
 
       <Stack space="space.100">
-        <Heading size="small">Connection</Heading>
-        <Text>Sends a signed test record to Doc Drift. Nothing is stored and no page changes.</Text>
+        <Heading size="small" as="h3">Connection</Heading>
+        <Text>Sends a signed test record to Doc Drift. No page changes.</Text>
         <Box>
           <LoadingButton onClick={sendPing} isLoading={pinging} isDisabled={!configured}>
             Send test ping
@@ -259,7 +259,7 @@ const App = () => {
       </Stack>
 
       <Stack space="space.100">
-        <Heading size="small">Last merged pull request</Heading>
+        <Heading size="small" as="h3">Last merged pull request</Heading>
         <LastDelivery {...(settings?.lastDelivery ? { status: settings.lastDelivery } : {})} />
         <Box>
           <Button appearance="subtle" onClick={() => void load()}>

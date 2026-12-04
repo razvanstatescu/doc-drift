@@ -493,7 +493,9 @@ export function JiraTaskSection({ pageId, followUps, disabled }) {
       <SectionMessage appearance="success" title={COPY.jiraCreated}>
         <Text>
           {created.url ? <Link href={created.url} openNewTab>{created.key}</Link> : <Code>{created.key}</Code>}
-          {` tracks ${created.linked === 1 ? 'this change' : `these ${created.linked} changes`}. ${COPY.jiraCreatedBody}`}
+          {created.linked > 0
+            ? ` tracks ${created.linked === 1 ? 'this change' : `these ${created.linked} changes`}. ${COPY.jiraCreatedBody}`
+            : ' is created. Its changes were already closed.'}
         </Text>
       </SectionMessage>
     );
@@ -615,7 +617,7 @@ export function ReviewPanel({
         ) : null}
       </Section>
 
-      <Section title={COPY.affectedSection}>
+      <Section title={affectedSections?.length > 1 ? COPY.affectedSections : COPY.affectedSection}>
         {affectedSections?.length ? (
           affectedSections.map((s, i) => <Excerpt key={`${s.heading || ''}-${i}`} section={s} />)
         ) : (

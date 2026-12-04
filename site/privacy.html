@@ -49,7 +49,7 @@
         <p class="eyebrow">Trust</p>
         <h1 class="heading-lg" style="margin-top:10px">Privacy and data handling</h1>
         <p class="body-lg">What Doc Drift reads, what it keeps and for how long, when AI is involved, and the permissions it asks for.</p>
-        <span class="caption">Last updated November 20, 2026</span>
+        <span class="caption">Last updated December 4, 2026</span>
       </div>
     </div>
 
@@ -134,7 +134,8 @@
                 <tr><td>Fix drafts</td><td>The section heading, the text of the one block a draft replaces, the proposed text and its rationale, who asked for it, and who accepted or rejected it</td><td>Kept with the decision</td></tr>
                 <tr><td>Rename proposals</td><td>The old and new path of a renamed anchored file, and who decided</td><td>Until the page is trashed or deleted</td></tr>
                 <tr><td>Comment records</td><td>The owner comment's ID and lines, which name pull request authors, the owner, and when its 24-hour window began</td><td>Until the page is trashed or deleted</td></tr>
-                <tr><td>Settings</td><td>Sensitivity, ignore globs, watched spaces, timings, and the address of the settings page</td><td>Until changed</td></tr>
+                <tr><td>Settings</td><td>Sensitivity, ignore globs and which default globs were already offered, watched spaces, timings, and the address of the settings page</td><td>Until changed</td></tr>
+                <tr><td>Upkeep</td><td>The database schema version, and the IDs of pages whose badge must be written again after a failed write</td><td>Until the next upgrade, or until the badge is written</td></tr>
                 <tr><td>Relay connection</td><td>The relay secret, in Forge's secret store; its fingerprint, who created it and when; the last test ping's workspace ID and time</td><td>Until replaced</td></tr>
                 <tr><td>Relay (Bitbucket)</td><td>The ingest URL, the shared secret in Forge's secret store, the last merged pull request it handled, a record of each delivery, and repository details such as the main branch</td><td>Delivery records 30 days, repository details 1 hour, the rest until changed</td></tr>
               </tbody>
@@ -193,7 +194,7 @@
               </tbody>
             </table>
           </div>
-          <h3>Doc Drift Relay (Bitbucket)</h3>
+          <h3>Doc Drift relay (Bitbucket)</h3>
           <div class="table-wrap" role="region" aria-label="Doc Drift Relay permissions" tabindex="0">
             <table>
               <thead><tr><th>Scope</th><th>Used for</th></tr></thead>

@@ -82,7 +82,7 @@ In Claude Code: "Before I edit deploy/helm/values.yaml, which docs describe it?"
 
 ### 9. Admin settings
 Confluence administrators only (others see a short note). Grouped sections, help text under each field, inline errors for every bad field at once, and "Saved" next to the button. Changes apply to the next change received.
-- **Detection.** Sensitivity: Strict 0.4 / Balanced 0.5 / Quiet 0.65 threshold. Ignore globs (at most 50, each validated), default `**/*.test.*, **/__tests__/**, **/*.lock, package-lock.json, yarn.lock, pnpm-lock.yaml, **/*.snap, **/dist/**, **/*.md`, with "Reset to defaults". Ignore merges to non-default branches (default on).
+- **Detection.** Sensitivity: Strict 0.4 / Balanced 0.5 / Quiet 0.65 threshold. Ignore globs (at most 50, each validated), default `**/*.test.*, **/__tests__/**, **/*.lock, package-lock.json, yarn.lock, pnpm-lock.yaml, **/*.snap, **/dist/**, **/*.md, **/*.spec.*, **/*_test.go, **/test_*.py, **/*_test.py, **/*_spec.rb, go.sum, bun.lockb` (the second group added 2026-12-04, D43; existing sites get it once), with "Reset to defaults". A glob that would ignore every file is refused, and an exactly anchored file is never ignored. Ignore merges to non-default branches (default on).
 - **Spaces.** All spaces (default) or selected spaces (per-space opt-in). Pages outside the watched spaces keep their anchors, but new changes create no events; the review panel says so (`space.watched`).
 - **Escalation and notifications.** Escalation days 1 to 30 (default 7). Footer-comment notifications on/off (default on), with a debounce of 0 to 60 minutes (default 10; 0 for demos).
 - **Jira.** On (default) or off. Off: Jira issue changes are ignored.

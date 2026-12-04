@@ -105,7 +105,7 @@ All 10 Bitbucket scenarios were merged for real in nano-soft-dev/payments-api, a
 Note: after 08 (a revert), `bb_seed.py prepare 03` needs `--force`, because 02's change is no longer on main.
 
 ### Open findings to schedule (from the M4 review and UI agents, 2026-11-11)
-- H1: the `dds-dev` web trigger must be removed (or excluded from the manifest) before any production deploy.
+- H1: the `dds-dev` web trigger must be removed (or excluded from the manifest) before any production deploy. **Tooling ready (2026-12-04, D45):** `scripts/release/prepare-core-production.sh --check` proves the stripped manifest and entry point hold no driver; `--deploy` strips them, deploys to production and restores the development files. Development keeps the driver for the live QA suites.
 - ~~M1: viewers could see diff hunks.~~ Done: D30 (summaries for viewers, full diffs for editors; MCP never returns hunks).
 - ~~M2: hunks never purged.~~ Done: daily `dds-purge` (30 days).
 - ~~M3: view-only users could dismiss.~~ Done: D31.

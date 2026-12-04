@@ -133,7 +133,16 @@ export function AnchorEditor({ bindings, suggestions, canEdit, gateNote, onSaved
         if (!typed) return; // the field says why
       }
       const fromSuggestions = pickedSuggestions.map((sg) => suggestionToAnchor(sg, suggestRepo));
-      const anchors = [...draft, ...(typed ? [typed] : []), ...fromSuggestions].map(({ anchorType, repo, pattern, jiraKey, weight, clearExclude }) => ({ anchorType, repo, pattern, jiraKey, weight, ...(clearExclude ? { clearExclude: true } : {}) }));
+      // One anchor per key: a typed anchor can repeat a checked suggestion.
+      const seen = new Set();
+      const anchors = [...draft, ...(typed ? [typed] : []), ...fromSuggestions]
+        .filter((a) => {
+          const k = keyOf(a);
+          if (seen.has(k)) return false;
+          seen.add(k);
+          return true;
+        })
+        .map(({ anchorType, repo, pattern, jiraKey, weight, clearExclude }) => ({ anchorType, repo, pattern, jiraKey, weight, ...(clearExclude ? { clearExclude: true } : {}) }));
       if (anchors.length === 0 && (bindings || []).length === 0) {
         onError({ title: COPY.nothingToSave, body: '' });
         return;

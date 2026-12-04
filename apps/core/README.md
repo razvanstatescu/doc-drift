@@ -6,7 +6,7 @@ The core Forge app. Confluence is required and Jira is optional (`app.compatibil
 | --- | --- |
 | App ID | `ari:cloud:ecosystem::app/12e968a1-a45d-4524-ba28-d47e2315db1a` |
 | Developer Space | Doc Drift (`af90295c-aad7-4188-9754-122ee3c4c6f4`) |
-| Development env ID | `b7eadd8c-211c-4cdf-98c0-86172909ead2` (version 4.20.0 on 2026-11-12, phase 2 Track A; 4.13.0 was M4 settings and review fixes; 4.10.0 was M3 with D29; 4.0.0 was the M2 scope change) |
+| Development env ID | `b7eadd8c-211c-4cdf-98c0-86172909ead2` (version 5.9.0 on 2026-12-04, the December review D43 to D45; 5.0.0 added `write:jira-work` for D35; 4.20.0 was phase 2 Track A; 4.10.0 was M3 with D29; 4.0.0 was the M2 scope change) |
 | MCP endpoint | `https://mcp.atlassian.com/forge/12e968a1-a45d-4524-ba28-d47e2315db1a` (`rovo:mcp` "Doc Drift": `check-page-freshness`, `find-docs-for-path`, `list-stale-pages`) |
 | Installed | development, one-atlas-jzzf.atlassian.net: Confluence (required) + Jira (connected). Installation `27236af5-036e-44ad-bb1d-d3bec72a5122` |
 | Runs on Atlassian | Eligible (every deploy so far) |
@@ -263,6 +263,10 @@ KVS also holds `settings`, `relay-ping` and `settings-location` (the settings pa
 | `refresh-all` | `limit?` | Recompute every page with a state row and rewrite its byline (after a copy change) |
 
 The asUser permission checks can't run here (no user): they are in the browser checks below.
+
+## Status (2026-12-04, December review, version 5.9.0)
+
+Four reviewers read the code; the fixes are D43 (detection), D44 (fix edits never lose markup) and D45 (trust and lifecycle). Results and the live runs: [test report, phase 5](../../docs/testing/test-report-2026-11-11.md). Production: run `scripts/release/prepare-core-production.sh --check`, then `--deploy` (it strips the development driver, H1).
 
 ## Status (2026-11-12, phase 2 Track A, version 4.20.0; relay 2.2.0)
 

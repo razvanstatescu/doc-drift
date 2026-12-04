@@ -127,11 +127,11 @@
           <p>When a pull request merges into a repository's main branch, the relay sends Doc Drift its number, title, author, branches, changed files and diff. Each request is signed with a secret that only your site and the relay know.</p>
           <ol class="steps-list">
             <li>In Confluence, open <strong>Settings</strong> (the gear), then <strong>Doc Drift</strong> in the sidebar. Under <strong>Bitbucket relay</strong>, copy the <strong>Ingest URL</strong> and select <strong>Generate secret</strong>. Copy the secret now: it's shown only once.</li>
-            <li>Install the Doc Drift Relay in your Bitbucket team workspace with its install link.</li>
-            <li>In Bitbucket, open <strong>Workspace settings</strong>, then <strong>Doc Drift Relay</strong> under Forge apps. Paste the URL into <strong>Core ingest URL</strong> and the secret into <strong>Shared secret</strong>, then select <strong>Save</strong>.</li>
+            <li>Install the Doc Drift relay in your Bitbucket team workspace with its install link.</li>
+            <li>In Bitbucket, open <strong>Workspace settings</strong>, then <strong>Doc Drift relay</strong> under Forge apps. Paste the URL into <strong>Core ingest URL</strong> and the secret into <strong>Shared secret</strong>, then select <strong>Save</strong>.</li>
             <li>Select <strong>Send test ping</strong>. It should say <strong>Connected</strong>, and the Confluence settings page shows the time of the last test ping.</li>
           </ol>
-          <p>After the first merge, the settings page lists the repository under <strong>Repositories seen</strong>. For large pull requests the relay sends the first 500 files, and leaves out the diff above 300 files or cuts it at about 200 KB. <strong>Rotate secret</strong> stops the old secret at once, so update the relay right after.</p>
+          <p>After the first merge, the settings page lists the repository under <strong>Repositories seen</strong>. For large pull requests the relay sends the first 500 files and leaves out the diff above 300 files. Under that it fits the diff into about 200 KB: lock files and build output go first, then every file keeps a share, so a big lock file never hides a real change. <strong>Rotate secret</strong> stops the old secret at once, so update the relay right after.</p>
         </section>
 
         <section id="demo">
@@ -206,7 +206,7 @@
 
           <h3 id="never">Changes that never flag a page</h3>
           <ul>
-            <li>Changes to files that match <strong>Ignore globs, one per line</strong>: by default tests, lock files, snapshots, <code>dist</code> folders and Markdown. So an anchor on a Markdown file never flags.</li>
+            <li>Changes to files that match <strong>Ignore globs, one per line</strong>: by default tests (JavaScript, Go, Python and Ruby), lock files, snapshots, <code>dist</code> folders and Markdown. A file you anchor by its exact path is still watched, even when an ignore glob matches it.</li>
             <li>Merges into a branch other than main, while <strong>Only count merges into the main branch</strong> is on.</li>
             <li>Any change, for pages in spaces that aren't watched. They keep their anchors.</li>
             <li>Jira changes, while Jira is turned off in settings.</li>

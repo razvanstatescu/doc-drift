@@ -41,12 +41,13 @@ export const COPY = {
   // Review panel
   whatChanged: 'What changed',
   affectedSection: 'Affected section',
+  affectedSections: 'Affected sections',
   proposedFix: 'Proposed fix',
   renamedAnchors: 'Renamed anchors',
   renamedAnchorsHelp: 'Until you choose, Doc Drift also watches the new path.',
   anchorMoved: 'Anchor moved to the new path.',
   anchorKept: 'Kept the anchor on the old path.',
-  noAffectedSection: 'No section on this page names the changed files. Read the whole page before you verify it.',
+  noAffectedSection: 'No section on this page names what changed. Read the whole page before you verify it.',
   summaryOnly: 'Full diff is visible to page editors.',
   acceptFix: 'Accept fix',
   acceptDraft: 'Accept draft',
@@ -106,7 +107,7 @@ export const COPY = {
   seededChange: 'Seeded demo pull request. It is not in Bitbucket.',
 
   // Dashboard
-  noSpace: 'No space in context',
+  noSpace: 'Open this from a space.',
   noSpaceBody: "Open the Drift dashboard from a space's sidebar.",
   dashboardLead: 'Agents are told not to trust Possibly stale and Stale pages until someone reviews them.',
   pagesWithDrift: 'Pages with drift',

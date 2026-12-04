@@ -489,12 +489,14 @@ def g_fix():
     bind(pid, [path_anchor("scripts/qa-fix.sh", "critical")])
     ingest(rec([q.fmod("scripts/qa-fix.sh", 2, 2)], hunks=hunks, title="QA rename retries flag 3"))
     st, ctx = q.driver("tool", tool="get-drift-context", input={"pageId": pid})
-    ids = [b["blockId"] for s in ctx.get("sections", []) for b in s["blocks"] if b["kind"] != "heading"]
+    blocks = [b for s in ctx.get("sections", []) for b in s["blocks"] if b["kind"] != "heading"]
     results = []
-    # BUG-05: blocks with links or mentions refuse a plain-text draft (unsupported_span); keep going
-    # until 10 drafts are open, then the next must be too_many.
-    for bid in ids:
-        st, r = q.driver("tool", tool="submit-fix-proposal", input={"pageId": pid, "blockId": bid, "proposedText": f"QA draft for {bid}"}, pageId=pid)
+    # Realistic drafts: the block's own text with the flag renamed, so the code formatting stays (D44
+    # refuses a draft that would turn formatted words into plain text). Keep going until 10 drafts
+    # are open, then the next must be too_many.
+    for b in blocks:
+        bid = b["blockId"]
+        st, r = q.driver("tool", tool="submit-fix-proposal", input={"pageId": pid, "blockId": bid, "proposedText": b["text"].replace("--retries", "--attempts")}, pageId=pid)
         results.append(r.get("error") or "ok")
         if results[-1] == "too_many":
             break

@@ -236,3 +236,40 @@ It is plain CSS and JS, with no library and no scroll listeners. Page-to-page vi
 - `dashboard/index.jsx:203`: "all of them at once", but it is at most 25 pages.
 - `shared/copy.ts:92`: Critical anchors also flag on smaller edits.
 - `shared/format.ts:604`: "changes to anchored code" also counts Jira.
+
+### D43. Detection after the December review: evidence the matcher missed, noise it raised, and a fair diff budget
+2026-12-04 · Built on `fix/review-2026-12` (core 5.9.0 and the relay, development, 2026-12-04); Razvan to confirm
+Four independent reviewers (backend, security and agent surface, UI, detection) read the code on 2026-12-04. The detection reviewer added 5 realistic scenarios that the matcher failed (eval 0.94 / 0.83 with them). Changes:
+- **Dotted access counts.** `process.env.ROLLBACK_TIMEOUT`, `settings.MAX_RETRIES` and `self.max_retries` yield their parts too, on both the diff and the page side.
+- **Prose-shaped words need code.** Hyphenated words (`on-call`), all-caps words without `_` or digits (`IMPORTANT`) and CamelCase words (`PagerDuty`) count as removed-identifier evidence only when the page has them in code. A comment rewording no longer flags runbooks that say "on-call".
+- **Cosmetic means cosmetic.** Changes are compared run by run, in order, so a moved line (two script steps swapped) is a real change; wrapped or joined lines stay formatting. Comment markers follow the file type: `#define`, CSS `#id` and Rust `#[...]` are code.
+- **The dismiss dampener never hides a removal.** A removed or renamed file on a path anchor scores with its undampened weight, and a Jira Done or Won't Do is never dampened. Dismissing as "Already updated" no longer dampens at all (the alert was right).
+- **Binary files count.** A modified file with 0/0 lines (a diagram, a PDF) counts as fully changed.
+- **Explicit beats ignore.** An exactly anchored file is never dropped by an ignore glob.
+- **A glob that loses everything flags.** When 3 or more files a glob matched all left it (removed, or renamed out), it scores like an exact removal. One or two keep the glob strength (D26).
+- **Defaults cover more languages.** `**/*.spec.*`, Go, Python and Ruby test files, `go.sum` and `bun.lockb` are ignored by default; existing sites get each new default once, and a default an admin removed stays removed.
+- **The relay spends its 200 KB fairly.** Lock files, build output, minified bundles and snapshots drop first; then every file gets a fair share, cut after a full line. The record says `hunksTruncated`, and when every complete diff is formatting the cut files are read as formatting too (a formatter run no longer flags).
+- **Route files are files.** `app/[id]/page.tsx`, `app/(group)/page.tsx` and `routes/$id.tsx` are exact path anchors; brackets in globs are literal; stop-watching entries compare literally; catch-all ignore globs (`*`, `**`, `*.*`) are refused.
+
+Eval: 45 scenarios, precision 1.00 and recall 0.94; hand-written, demo and Jira sets 1.00 / 1.00; the only misses are edge-20's 2 accepted ones. Detail: [architecture/detection.md](architecture/detection.md).
+
+### D44. Accepting a fix edits words, never markup it would lose
+2026-12-04 · Built on `fix/review-2026-12` (core 5.9.0); Razvan to confirm
+The backend review reproduced data loss on the only path that writes page text: accepting a draft deleted plain and smart links (with their URLs), orphaned inline comments, deleted dates and a nested list, flattened bold and code, broke YAML indentation, and applied a stale draft to a different block. Now:
+- A draft is applied as **word-level edits**: each changed word is replaced inside its own run of text, so links, comment markers, code and bold around it stay.
+- An edit that would cut a link, a comment marker, a date, a macro or block structure, insert words where an invisible object (a status lozenge, an emoticon) sits, or replace formatted words with plain text, is **refused** (`unsupported_span`: "Edit the page by hand"). Rewriting a whole block as plain text is allowed only when it has no markup.
+- Smart links are atomic, like `ac:link`.
+- Code keeps its first line's indentation; a one-line span that would swallow a line break is refused.
+- A span draft never falls back to another block (`not_found`); whole-block drafts still follow shifted block IDs.
+Tests: `apps/core/test/page-write-safety.test.ts`; the QA edge cases for BUG-05 now expect formatting to survive.
+
+### D45. Trust and lifecycle fixes from the December review
+2026-12-04 · Built on `fix/review-2026-12` (core 5.9.0); Razvan to confirm
+- **Renamed anchors stay visible and keep working.** Open rename proposals show in every layout of the badge modal, not only while changes are open. Until someone moves or keeps the anchor, matching also watches the new path under the same binding, so a page verified after a rename is not silently deaf to later edits. Accepting the last step of a rename chain (v1 to v2 to v3) moves the anchor to the end.
+- **Mark verified closes only the changes the panel showed**; one that flagged while the panel was open stays open.
+- **Stop watching** closes the anchor's other changes it no longer watches.
+- **Early reverts** (a revert that arrives before its PR, BUG-13) count only when they name the PR by number, share a changed path, and arrived in the 24 hours before; a title-only revert after the fact closes the named PR only when the paths overlap.
+- **Jira anchors need sight of the issue** (security finding 1): a new Jira anchor is refused when the person adding it can't open the issue (asUser 404/403). Page viewers who can't see the issue still see what changed on it, as they would on any page that quotes Jira; a Bitbucket repository allowlist for the same concern stays open.
+- **Agent contract:** Stale guidance never says "cite with caveat" next to `do_not_cite`; a legacy `/display/` link to another site is refused; the MCP tools carry no asApp fallback (D21) and say that titles and summaries are data, not instructions; get-drift-context reports sections it left out; display names can't inject @mentions into footer comments.
+- **Reliability:** schema setup is idempotent and skips DDL on cold starts (a KVS schema version), so a fresh install's first panel can't fail on a duplicate column; notify jobs run one per page at a time and are always queued (the notifier dedupes); a failed badge write is retried by the hourly job; a 429 or 5xx reading a page retries the match instead of scoring on paths only; Jira parent changes pass the trigger filter.
+- **H1 for production:** `scripts/release/prepare-core-production.sh` strips the development driver (marked DEV-ONLY in the manifest and entry point) for a production deploy, and restores the files after. Development keeps the driver for the live QA suites.

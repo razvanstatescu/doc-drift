@@ -47,30 +47,32 @@ So the handler filters on changelog `fieldId` and then fetches the issue (`reque
 
 ## Severity and state
 
-- **High** if s ≥ 0.8, or an anchored file was removed or renamed, or the anchor weight is critical. Otherwise **Medium**.
+- **High** if s ≥ 0.8, or an anchored file was removed or renamed (for a glob: every file it matched, at least 3, left it; D43), or the anchor weight is critical. Otherwise **Medium**.
 - Verified → Possibly stale on the first event ≥ threshold.
 - Possibly stale → Stale after 7 days unresolved, or 3+ events, or a further High event on a critical anchor while already Possibly stale (D27). The first event never jumps straight to Stale.
 
 ## Signals, ranked
 
 1. **Path and glob anchors (Must).** Cheap, explainable, high recall. False positives come from broad globs, so new anchors default to file level, and globs covering more than 50 files get a warning.
-2. **Identifier overlap (Must).** Extract removed or renamed identifiers from `-` lines (function names, env vars, CLI flags, config keys; regex `[A-Za-z_][A-Za-z0-9_.-]{3,}`) and match them against page text. This catches "the page says `ROLLBACK_TIMEOUT` and the PR renamed it". Swimm's smart tokens do the same thing at authoring time.
+2. **Identifier overlap (Must).** Extract removed or renamed identifiers from `-` lines (function names, env vars, CLI flags, config keys; regex `[A-Za-z_][A-Za-z0-9_.-]{3,}`) and match them against page text. This catches "the page says `ROLLBACK_TIMEOUT` and the PR renamed it". Swimm's smart tokens do the same thing at authoring time. Dotted access (`process.env.ROLLBACK_TIMEOUT`) also yields its parts, on both sides. Prose-shaped tokens (`on-call`, `IMPORTANT`, `PagerDuty`) count only when the page has them in code (D43).
 3. **Snippet hash (Should).** Hash the normalized lines of each page code block (trim, collapse whitespace). If any removed diff line's hash appears in a page code block, add 0.4. Very high precision.
 4. **LLM judgment (Could, on demand only).** Only in the review flow: through the Rovo agent (customer credits, user-initiated) or optional Forge LLM gray-zone triage for scores of 0.3 to 0.5 (developer-paid). Never in the hot path.
 
 ## Edge cases
 
-- **Renames:** propose an anchor update. Apply it after owner confirmation (the Swimm auto-sync idea).
-- **Deletes:** High severity.
+- **Renames:** propose an anchor update. Apply it after owner confirmation (the Swimm auto-sync idea). Until someone decides, matching also watches the new path, so a page verified after a rename still hears about the renamed file (D45).
+- **Deletes:** High severity. The dismiss dampener never hides a removed or renamed anchored file (D43).
+- **Binary files:** a modified file with 0/0 lines counts as fully changed (D43).
 - **Monorepos:** rely on path anchors. Repo-level anchors weigh 0.2 and never alert alone.
-- **Large diffs** (more than 300 files): diffstat only, no hunks fetched.
+- **Large diffs** (more than 300 files): diffstat only, no hunks fetched. Under that, the relay fits the diff into 200 KB: lock files and build output drop first, then every file gets a fair share, and the record says `hunksTruncated`. When every complete diff in a cut change is formatting, the cut files are read as formatting too (D43).
+- **Formatting:** a file whose changed lines are only blank lines, comments or the same code re-spaced or re-wrapped is cosmetic (×0.4). Changes are compared run by run, so a moved line is a real change, and comment markers follow the file type (`#define` is code in C).
 - **Non-default branches:** merges are ignored (setting).
-- **Reverts:** close the events of the reverted PR with the reason `reverted`. A revert delivered before its original (BUG-13) closes the original when it arrives, but only if the revert came in during the 24 hours before it. An older revert never closes a new PR that reuses its title.
-- **Noise control:** ignore globs (defaults in [features.md](../product/features.md)), a 24h notification cap, and a dismiss dampener: each dismissal takes 0.1 off that anchor, with a floor of 0.3.
+- **Reverts:** close the events of the reverted PR with the reason `reverted`. A revert delivered before its original (BUG-13) closes the original when it arrives, but only if it names the PR by number, shares a changed path with it, and came in during the 24 hours before it. A title-only revert closes the named PR only when their paths overlap (D45).
+- **Noise control:** ignore globs (defaults in [features.md](../product/features.md); an exactly anchored file is never ignored, and catch-all globs are refused), a 24h notification cap, and a dismiss dampener: each "Not relevant" or "False positive" dismissal takes 0.1 off that anchor, with a floor of 0.3. "Already updated" does not dampen, and the dampener never applies to removals, renames or a Jira Done or Won't Do (D43).
 
 ## Evaluation (current results)
 
-40 scenarios, 727 page decisions (`pnpm --filter @dds/matcher eval`, report in `fixtures/eval-report.json`): **precision 1.00, recall 0.94** (TP 30, FP 0, FN 2, TN 695). 0 alerts on test-only and lockfile changes, and severity matches on all 25 flags that state one. The 2 known misses are pages that state a changed Helm bound only in prose (edge-20, `knownMiss`). Before tuning, the same set scored precision 0.59 with 22 false positives.
+45 scenarios (`pnpm --filter @dds/matcher eval`, report in `fixtures/eval-report.json`): **precision 1.00, recall 0.94**. 0 alerts on test-only and lockfile changes, and severity matches on all 25 flags that state one. The 2 known misses are pages that state a changed Helm bound only in prose (edge-20, `knownMiss`). Before tuning, the first 40 scored precision 0.59 with 22 false positives. The 5 scenarios added on 2026-12-04 (edge-29 to edge-33: a rename read through `process.env`, a deleted glob folder, a comment rewording, reordered steps, a cut formatter run) failed before D43 (0.94 / 0.83 with them) and pass after it.
 
 ## Evaluation plan
 

@@ -600,9 +600,9 @@ def g_lifecycle():
     check("LIF-01 rename: state kept, new title resolves", r.get("pageId") == pid and r.get("status") == "possibly_stale", {k: r.get(k) for k in ("pageId", "status")})
     q.rename_page(pid, "QA lifecycle page")
     # Trash: the real avi:confluence:trashed:page event drops bindings and state.
-    q.trash_page(pid)
+    trash_status = q.trash_page(pid)
     gone, secs = wait_for(lambda: not (inspect(pid).get("sql") or {}).get("bindings"), timeout=120)
-    check("LIF-04 trash: bindings and state dropped by the trashed event", gone is not None, {"seconds": secs})
+    check("LIF-04 trash: bindings and state dropped by the trashed event", gone is not None, {"seconds": secs, "trash_http": trash_status})
     # Restore: no event is handled, so the byline property keeps the pre-trash state.
     rs = q.restore_page(pid)
     time.sleep(5)

@@ -29,6 +29,7 @@ import {
   clip,
   type ContextBlock,
   UNTRUSTED_RULE,
+  MCP_UNTRUSTED_NOTE,
   unknownPage,
   type PathMatch,
 } from './agent-tools';
@@ -94,6 +95,14 @@ export async function resolvePage(input: Record<string, unknown>, deps: ToolDeps
     };
   }
   const found = await findPagesByTitle(deps.user, ref.title, 5);
+  // A legacy /display/SPACE/Title link names its site: a page with the same title here is not it.
+  if (ref.host && found.pages.length > 0) {
+    const first = found.pages[0]!;
+    const here = urlHost(first.url ?? '') ?? urlHost((await getPageInfo(deps.user, first.id)).url ?? '');
+    if (!here || here !== ref.host) {
+      return { result: { ok: false, pageId: null, title: null, status: 'unknown', citePolicy: 'do_not_cite', error: 'other_site', guidance: OTHER_SITE_GUIDANCE } };
+    }
+  }
   if (found.pages.length === 0) return { result: { ...unknownPage(null, 'No page you can view has that title. Ask the user for the page link. Do not cite it.'), citePolicy: 'do_not_cite' } };
   if (found.pages.length > 1) {
     return {
@@ -131,8 +140,8 @@ export async function checkPageFreshness(input: Record<string, unknown>, deps: T
   const now = Date.now();
   let status: StoredPageState = state?.status ?? (bindings.length > 0 ? 'verified' : 'unanchored');
   if (restricted) status = 'unanchored';
+  // D21: agent tools read asUser only. If the caller can't see the verifier's name, it stays null.
   const names = state?.verifiedBy ? await displayNames(deps.user, [state.verifiedBy]) : new Map<string, string>();
-  if (state?.verifiedBy && !names.has(state.verifiedBy)) for (const [k, v] of await displayNames(deps.app, [state.verifiedBy])) names.set(k, v);
   const drift = restricted
     ? []
     : events.map((e) => {
@@ -180,7 +189,7 @@ export async function checkPageFreshness(input: Record<string, unknown>, deps: T
       status,
       drift.map((d) => ({ source: d.source, ref: d._ref, at: d._at })),
       { now, restricted },
-    )}${status === 'possibly_stale' || status === 'stale' ? `${where}${tracked}` : ''}`,
+    )}${status === 'possibly_stale' || status === 'stale' ? `${where}${tracked} ${MCP_UNTRUSTED_NOTE}` : ''}`,
   };
 }
 
@@ -209,10 +218,12 @@ export async function findDocsForPath(input: Record<string, unknown>, deps: Tool
       best.set(b.pageId, { match, anchor: anchorLabel(b), specificity });
     }
   }
-  const candidates = [...best.entries()].sort((a, b) => MATCH_RANK[b[1].match] - MATCH_RANK[a[1].match]).slice(0, MAX_DOC_PAGES);
+  // Over-fetch, then keep the first visible ones: cutting before the visibility check could answer
+  // "no pages" when visible pages exist further down the list.
+  const candidates = [...best.entries()].sort((a, b) => MATCH_RANK[b[1].match] - MATCH_RANK[a[1].match] || b[1].specificity - a[1].specificity).slice(0, MAX_DOC_PAGES * 3);
   // Permission-aware: only pages the caller can view are listed at all.
   const infos = await Promise.all(candidates.map(([pageId]) => getPageInfo(deps.user, pageId)));
-  const visible = candidates.filter((_, i) => infos[i]!.status < 300);
+  const visible = candidates.filter((_, i) => infos[i]!.status < 300).slice(0, MAX_DOC_PAGES);
   const states = await pageStatesFor(visible.map(([id]) => id));
   const pages = visible
     .map(([pageId, m]) => {
@@ -227,7 +238,7 @@ export async function findDocsForPath(input: Record<string, unknown>, deps: Tool
     pages.length === 0
       ? 'No Confluence page you can view is anchored to this path.'
       : `${plural(pages.length, 'page')} ${pages.length === 1 ? 'documents' : 'document'} this path: ${pages.slice(0, 5).map((p) => `"${p.title}" (${p.statusLabel})`).join(', ')}${pages.length > 5 ? ` and ${pages.length - 5} more` : ''}.${drifted > 0 ? ` ${drifted} of them ${drifted === 1 ? 'is' : 'are'} Possibly stale or Stale.` : ''} ${CHECK_BEFORE_CITING} Name each page by its title.`;
-  return { ok: true, repo: repo.full ?? repo.slug, path, pages, guidance };
+  return { ok: true, repo: repo.full ?? repo.slug, path, pages, guidance: pages.length > 0 ? `${guidance} ${MCP_UNTRUSTED_NOTE}` : guidance };
 }
 
 function driftRank(s: StoredPageState): number {
@@ -264,7 +275,7 @@ export async function listStalePages(input: Record<string, unknown>, deps: ToolD
     pages.length === 0
       ? `No Possibly stale or Stale pages that you can view${spaceKey ? ` in ${spaceKey}` : ''}.`
       : `${plural(pages.length, 'page')} ${pages.length === 1 ? 'is' : 'are'} Possibly stale or Stale: ${pages.slice(0, 5).map((p) => `"${p.title}" (${p.statusLabel})`).join(', ')}${pages.length > 5 ? ` and ${pages.length - 5} more` : ''}. Do not present steps from them as current. Call check-page-freshness for the caveat before citing one, and name each page by its title.`;
-  return { ok: true, spaceKey, limit, pages, guidance: `${guidance}${limitNote ? ` Note:${limitNote}` : ''}` };
+  return { ok: true, spaceKey, limit, pages, guidance: `${guidance}${pages.length > 0 ? ` ${MCP_UNTRUSTED_NOTE}` : ''}${limitNote ? ` Note:${limitNote}` : ''}` };
 }
 
 // ---------------------------------------------------------------------------
@@ -312,9 +323,10 @@ export async function getDriftContext(input: Record<string, unknown>, deps: Tool
   }
   await ensureSchema();
   // D30: raw diffs and full Jira values only for callers with update rights on the page (asUser).
-  const [state, events, ops] = await Promise.all([getPageState(pageId), eventDetailsForPage(pageId), pageOperations(deps.user, pageId)]);
+  const [state, events, ops, bindings] = await Promise.all([getPageState(pageId), eventDetailsForPage(pageId), pageOperations(deps.user, pageId), bindingsForPage(pageId)]);
   const evidenceLevel = evidenceLevelFor(ops.status < 300 && ops.ops.has('update'));
-  const status: StoredPageState = state?.status ?? 'unanchored';
+  // Same fallback as check-page-freshness and the badge: no stored state but anchors means Verified.
+  const status: StoredPageState = state?.status ?? (bindings.length > 0 ? 'verified' : 'unanchored');
   if (events.length === 0) {
     return {
       ok: true,
@@ -359,15 +371,17 @@ export async function getDriftContext(input: Record<string, unknown>, deps: Tool
     .sort((a, b) => (a.severity === b.severity ? 0 : a.severity === 'high' ? -1 : 1));
 
   const sections = [];
+  let sectionsMatched = 0;
   const bySection = new Map<number, PageBlock[]>();
   for (const b of extractBlocks(page.storage)) bySection.set(b.sectionIndex, [...(bySection.get(b.sectionIndex) ?? []), b]);
   for (const group of bySection.values()) {
     const text = group.map((b) => b.text).join('\n');
     const hitEvents = views.filter((v) => v._tokens.some((t) => tokenRegExp(t).test(text)));
     if (hitEvents.length === 0) continue;
+    sectionsMatched += 1;
+    if (sections.length >= MAX_SECTIONS) continue; // counted, not listed
     const matched = [...new Set(hitEvents.flatMap((v) => v._tokens.filter((t) => tokenRegExp(t).test(text))))];
     sections.push({ heading: group[0]!.section, matchedTokens: matched, eventIds: hitEvents.map((v) => v.eventId), ...contextBlocks(group, matched.map(tokenRegExp)) });
-    if (sections.length >= MAX_SECTIONS) break;
   }
   const lead = pageLead(page.title, PAGE_STATE_LABELS[status]);
   const ctx = fitContext({
@@ -385,17 +399,23 @@ export async function getDriftContext(input: Record<string, unknown>, deps: Tool
     guidance: `${lead} ` + (!full
       ? `${SUMMARY_EVIDENCE_GUIDANCE} ${sections.length > 0 ? `${plural(sections.length, 'section')} ${sections.length === 1 ? 'mentions' : 'mention'} the change.` : 'No section mentions the changed files or identifiers.'}`
       : sections.length > 0
-        ? `Draft replacement text only for the ${plural(sections.length, 'section')} listed. Call submit-fix-proposal once per block that must change (usually the blocks marked matched), with its blockId. Never merge blocks. Never edit the page.`
+        ? `Draft replacement text only for the sections listed. Call submit-fix-proposal once per block that must change (usually the blocks marked matched), with its blockId. Never merge blocks. Never edit the page.`
         : 'No section of this page mentions the changed files or identifiers. Explain the change instead of drafting a fix.'),
   });
   // Observation 4: say so when matched blocks were left out, so an agent never thinks it fixed every step.
   const matchedOmitted = ctx.sections.reduce((n, sec) => n + ((sec as { matchedOmitted?: number }).matchedOmitted ?? 0), 0);
   const omitted = ctx.sections.reduce((n, sec) => n + (sec.blocksOmitted ?? 0), 0);
-  if (omitted > 0 || matchedOmitted > 0) {
+  // Whole sections can drop too: past MAX_SECTIONS, or cut by fitContext to stay under the size cap.
+  const sectionsOmitted = Math.max(0, sectionsMatched - ctx.sections.length);
+  if (omitted > 0 || matchedOmitted > 0 || sectionsOmitted > 0) {
     ctx.truncated = true;
     if (matchedOmitted > 0) {
       (ctx as Record<string, unknown>).matchedOmitted = matchedOmitted;
       ctx.guidance = `${ctx.guidance} ${plural(matchedOmitted, 'matched block')} did not fit and ${matchedOmitted === 1 ? 'is' : 'are'} not listed: tell the user the draft covers only the blocks shown.`;
+    }
+    if (sectionsOmitted > 0) {
+      (ctx as Record<string, unknown>).sectionsOmitted = sectionsOmitted;
+      ctx.guidance = `${ctx.guidance} ${plural(sectionsOmitted, 'more section')} ${sectionsOmitted === 1 ? 'mentions' : 'mention'} the change but ${sectionsOmitted === 1 ? 'is' : 'are'} not listed: tell the user to read the whole page before verifying it.`;
     }
   }
   return ctx;

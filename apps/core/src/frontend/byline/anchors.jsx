@@ -4,6 +4,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Button,
+  ButtonGroup,
   Box,
   Checkbox,
   Code,
@@ -19,7 +20,7 @@ import {
   Textfield,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
-import { COPY, anchorsSavedTitle, notWatchingLine } from '../shared/copy';
+import { COPY, anchorsSavedTitle, notWatchingLine, saveClosesChanges } from '../shared/copy';
 import { Muted, SPACE, Section, SuggestionRow, cardStyle } from '../shared/components';
 import { anchorInputError, plural } from '../shared/format';
 import { defaultChecked, sortSuggestions, suggestionToAnchor } from '../shared/suggest';
@@ -42,7 +43,7 @@ const sameAnchors = (a, b) =>
  * Props: `bindings` and `suggestions` (from `getPageDrift`), `canEdit` (the `editAnchors` capability),
  * `gateNote` (why editing is off), `onSaved(message)` and `onError(message)`.
  */
-export function AnchorEditor({ bindings, suggestions, canEdit, gateNote, onSaved, onError }) {
+export function AnchorEditor({ bindings, suggestions, canEdit, gateNote, onSaved, onError, openChanges = 0 }) {
   const [draft, setDraft] = useState([]);
   const [checked, setChecked] = useState({});
   const [suggestRepo, setSuggestRepo] = useState('');
@@ -62,40 +63,57 @@ export function AnchorEditor({ bindings, suggestions, canEdit, gateNote, onSaved
   const pickedSuggestions = list.filter((s) => checked[s.key]);
   const needsRepo = useMemo(() => list.some((s) => s.needsRepo), [list]);
   const repoMissing = pickedSuggestions.some((s) => s.needsRepo) && !suggestRepo.trim();
-  const dirty = pickedSuggestions.length > 0 || draft.some((a) => a.clearExclude) || !sameAnchors(draft, bindings || []);
+  // Text typed in "Add an anchor" but not added yet. Save includes it, so it is never silently dropped.
+  const typedRepo = manual.repo.trim();
+  const pendingManual =
+    manual.anchorType === 'repo'
+      ? typedRepo !== '' && !draft.some((a) => a.anchorType === 'repo' && (a.repo || '') === typedRepo)
+      : manual.pattern.trim() !== '';
+  const dirty = pendingManual || pickedSuggestions.length > 0 || draft.some((a) => a.clearExclude) || !sameAnchors(draft, bindings || []);
 
   const setField = (patch) => {
     setManual((m) => ({ ...m, ...patch }));
     setFieldError(null);
   };
 
-  const addManual = async () => {
+  // Checks the add form with the backend. Returns the anchor, or null after showing why at the field.
+  const checkManual = async () => {
     const local = anchorInputError(manual);
     if (local) {
       setFieldError(local);
-      return;
+      return null;
     }
+    const field = manual.anchorType === 'repo' ? 'repo' : 'pattern';
     const weight = manual.critical ? 'critical' : 'normal';
     const input =
       manual.anchorType === 'jira'
         ? { anchorType: 'jira', jiraKey: manual.pattern.trim(), weight }
         : { anchorType: manual.anchorType, repo: manual.repo.trim(), pattern: manual.pattern.trim(), weight };
-    setAdding(true);
     try {
       const res = await invoke('checkAnchor', input);
       if (!res?.ok) {
-        setFieldError({ field: manual.anchorType === 'repo' ? 'repo' : 'pattern', message: res?.message || res?.error || 'Check this anchor and try again.' });
-        return;
+        setFieldError({ field, message: res?.message || res?.error || 'Check this anchor and try again.' });
+        return null;
       }
       const anchor = { ...res.anchor, key: keyOf(res.anchor) };
       if (draft.some((a) => a.key === anchor.key)) {
-        setFieldError({ field: manual.anchorType === 'repo' ? 'repo' : 'pattern', message: COPY.duplicateAnchor });
-        return;
+        setFieldError({ field, message: COPY.duplicateAnchor });
+        return null;
       }
-      setDraft((d) => [...d, anchor]);
-      setManual((m) => ({ ...m, pattern: '', critical: false }));
+      return anchor;
     } catch (e) {
       setFieldError({ field: 'pattern', message: errorText(e) });
+      return null;
+    }
+  };
+
+  const addManual = async () => {
+    setAdding(true);
+    try {
+      const anchor = await checkManual();
+      if (!anchor) return;
+      setDraft((d) => [...d, anchor]);
+      setManual((m) => ({ ...m, pattern: '', critical: false }));
     } finally {
       setAdding(false);
     }
@@ -107,12 +125,22 @@ export function AnchorEditor({ bindings, suggestions, canEdit, gateNote, onSaved
 
   const save = async () => {
     if (repoMissing) return;
-    const fromSuggestions = pickedSuggestions.map((sg) => suggestionToAnchor(sg, suggestRepo));
-    const anchors = [...draft, ...fromSuggestions].map(({ anchorType, repo, pattern, jiraKey, weight, clearExclude }) => ({ anchorType, repo, pattern, jiraKey, weight, ...(clearExclude ? { clearExclude: true } : {}) }));
     setSaving(true);
     try {
+      let typed = null;
+      if (pendingManual) {
+        typed = await checkManual();
+        if (!typed) return; // the field says why
+      }
+      const fromSuggestions = pickedSuggestions.map((sg) => suggestionToAnchor(sg, suggestRepo));
+      const anchors = [...draft, ...(typed ? [typed] : []), ...fromSuggestions].map(({ anchorType, repo, pattern, jiraKey, weight, clearExclude }) => ({ anchorType, repo, pattern, jiraKey, weight, ...(clearExclude ? { clearExclude: true } : {}) }));
+      if (anchors.length === 0 && (bindings || []).length === 0) {
+        onError({ title: COPY.nothingToSave, body: '' });
+        return;
+      }
       const res = await invoke('save', { anchors });
       if (res?.ok) {
+        if (typed) setManual((m) => ({ ...m, pattern: '', critical: false }));
         onSaved({ title: anchorsSavedTitle(anchors.length, res.statusLabel || 'Verified'), body: COPY.reloadBadge });
       } else {
         const details = (res?.errors || []).map((e) => e.error).join(' ');
@@ -170,9 +198,11 @@ export function AnchorEditor({ bindings, suggestions, canEdit, gateNote, onSaved
       {
         key: 'actions',
         content: (
-          <Button appearance="subtle" onClick={() => removeAnchor(a.key)} isDisabled={!canEdit}>
-            {COPY.remove}
-          </Button>
+          <ButtonGroup label={`Anchor ${a.label || a.pattern || a.jiraKey || a.repo}`}>
+            <Button appearance="subtle" onClick={() => removeAnchor(a.key)} isDisabled={!canEdit}>
+              {COPY.remove}
+            </Button>
+          </ButtonGroup>
         ),
       },
     ],
@@ -279,7 +309,11 @@ export function AnchorEditor({ bindings, suggestions, canEdit, gateNote, onSaved
             {COPY.saveAnchors}
           </LoadingButton>
         </Inline>
-        {canEdit ? <HelperMessage>{dirty ? `${COPY.unsaved} ${COPY.saveHelp}` : COPY.saveHelp}</HelperMessage> : gateNote ? <HelperMessage>{gateNote}</HelperMessage> : null}
+        {canEdit ? (
+          <HelperMessage>{[dirty ? COPY.unsaved : null, openChanges > 0 ? saveClosesChanges(openChanges) : COPY.saveHelp].filter(Boolean).join(' ')}</HelperMessage>
+        ) : gateNote ? (
+          <HelperMessage>{gateNote}</HelperMessage>
+        ) : null}
       </Stack>
     </Stack>
   );

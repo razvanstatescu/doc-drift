@@ -7,7 +7,7 @@ import { displayNames, getPageMeta, getSpaceKeyById, upsertPageProperty } from '
 import { bindingsForJiraKey, dropPage, ensureSchema, escalationCandidates, purgeHunksBefore, updatePageSpace } from '../lib/db';
 import { ingestRecord } from '../lib/ingest';
 import { toSqlDate } from '../lib/ingest-rules';
-import { refreshPage } from '../lib/page-state';
+import { bylineRetries, clearBylineRetries, refreshPage } from '../lib/page-state';
 import { getSettings } from '../lib/settings-store';
 import { deletedIssueRecord, jiraChangeRecord, relevantJiraItems, type JiraChangelogItem, type JiraIssueFields } from '../lib/review';
 
@@ -158,7 +158,21 @@ export async function escalate(): Promise<void> {
       log('DDS_ESCALATE_FAILED', { pageId: c.pageId, message: String((e as Error)?.message ?? e).slice(0, 300) });
     }
   }
-  log('DDS_ESCALATE', { candidates: candidates.length, changed: escalated, rewritten, ms: Date.now() - started });
+  // Badges whose last write failed: rewrite them so they agree with the stored state. Candidates are
+  // not skipped: their refresh above writes only on a status change, so an unchanged badge stays wrong.
+  const retries = await bylineRetries();
+  const healed: string[] = [];
+  for (const pageId of retries) {
+    if (Date.now() - started > 270_000) break;
+    try {
+      const r = await refreshPage(pageId, { writeIfUnchanged: true });
+      if (r.byline.status < 300 || r.byline.status === 404) healed.push(pageId);
+    } catch (e) {
+      log('DDS_BYLINE_RETRY_FAILED', { pageId, message: String((e as Error)?.message ?? e).slice(0, 300) });
+    }
+  }
+  await clearBylineRetries(healed);
+  log('DDS_ESCALATE', { candidates: candidates.length, changed: escalated, rewritten, bylineRetries: retries.length, bylineHealed: healed.length, ms: Date.now() - started });
 }
 
 /** Retention for raw diffs (trust-safety.md): hunks older than this are purged daily; metadata stays. */

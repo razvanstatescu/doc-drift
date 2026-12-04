@@ -96,7 +96,8 @@ resolver.define('markVerified', async ({ payload, context }) => {
   const ctx = context as ResolverContext;
   const pageId = pageIdOf(ctx, payload);
   if (!pageId) return notVisible();
-  return markVerified(pageId, ctx.accountId ?? null, (payload as { note?: unknown })?.note, userGate);
+  const p = payload as { note?: unknown; eventIds?: unknown } | undefined;
+  return markVerified(pageId, ctx.accountId ?? null, p?.note, userGate, 'manual', p?.eventIds);
 });
 
 resolver.define('dismissEvent', async ({ payload, context }) => {

@@ -171,19 +171,26 @@ describe('editBlock and applyBlockEdit', () => {
 
   it('finds the block by its text when the IDs moved', () => {
     const moved = `<p>New intro.</p>${PAYOUT}`;
-    const r = applyBlockEdit(moved, { blockId: 'b3', sectionHeading: 'Retry the payout job', originalText: PARA, proposedText: 'Run it.' });
+    const r = applyBlockEdit(moved, { blockId: 'b3', sectionHeading: 'Retry the payout job', originalText: PARA, proposedText: PARA.replace('--count', '--attempts') });
     expect(r.ok && r.blockId).toBe('b4');
-    expect(r.ok && r.storage).toContain('<p>Run it.</p>');
+    expect(r.ok && r.storage).toContain('<code>--attempts</code>');
   });
 
   it('is not_found when the block text changed since the draft', () => {
     expect(applyBlockEdit(PAYOUT, { blockId: 'b3', originalText: 'Run the old script.', proposedText: 'x' })).toEqual({ ok: false, error: 'not_found' });
   });
 
-  it('escapes prose and rewrites plain text when the change straddles formatting', () => {
+  it('escapes prose, and rewrites a plain-text block whole when the change is large', () => {
     const blocks = extractBlocks(PAYOUT);
-    const r = editBlock(PAYOUT, { block: blocks[2]! }, 'Use the <new> & improved runner.');
+    const plain = blocks.find((b) => b.mapped.text.startsWith('Page the payments'))!;
+    const r = editBlock(PAYOUT, { block: plain }, 'Use the <new> & improved runner.');
     expect(r.ok && r.storage).toContain('<p>Use the &lt;new&gt; &amp; improved runner.</p>');
+  });
+
+  it('refuses to flatten a formatted block into plain text (review 2026-12-04)', () => {
+    const blocks = extractBlocks(PAYOUT);
+    // blocks[2] holds two <code> runs; this draft rewrites across both of them.
+    expect(editBlock(PAYOUT, { block: blocks[2]! }, 'Use the <new> & improved runner.')).toEqual({ ok: false, error: 'unsupported_span' });
   });
 
   it('edits list items, table cells and headings in place', () => {

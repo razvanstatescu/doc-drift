@@ -49,6 +49,33 @@ export function stripFence(s: string): string {
   return tick ? (tick[1] ?? '') : t;
 }
 
+/**
+ * stripFence for a code body: the same fence and backtick handling, but the first line keeps its
+ * indentation (YAML, Python and Makefiles break without it). Only blank lines around the body and
+ * trailing whitespace go.
+ */
+export function stripCodeFence(s: string): string {
+  const t = s.replace(/\r\n/g, '\n');
+  const outer = t.trim();
+  const fence = /^```[^\n]*\n([\s\S]*?)\n?```$/.exec(outer);
+  if (fence) return fence[1] ?? '';
+  const tick = /^`([^`\n]+)`$/.exec(outer);
+  if (tick) return tick[1] ?? '';
+  return t.replace(/^(?:[ \t]*\n)+/, '').replace(/\s+$/, '');
+}
+
+/**
+ * Inline objects an edit must never cut through or rewrite as plain text (BUG-05, review 2026-12-04):
+ * macros, Confluence links and mentions, emoticons, images, plain and smart links (`<a>`), inline
+ * comment markers (the comment would be orphaned), dates and ADF extensions.
+ */
+export const INLINE_OBJECT =
+  /<\/?(?:a|time|ac:(?:structured-macro|link|emoticon|image|inline-comment-marker|placeholder|adf-[\w-]+)|ri:[\w-]+)(?=[\s/>])/i;
+
+/** Block structure an inline edit must never splice across (a nested list, a paragraph break). */
+export const BLOCK_STRUCTURE =
+  /<\/?(?:p|div|ul|ol|li|table|thead|tbody|tfoot|tr|td|th|h[1-6]|blockquote|pre|br|hr|ac:task|ac:task-list|ac:task-body|ac:layout|ac:layout-section|ac:layout-cell|ac:rich-text-body)(?=[\s/>])/i;
+
 // ---------------------------------------------------------------------------
 // Sections
 // ---------------------------------------------------------------------------
@@ -329,8 +356,8 @@ export function applySectionEdit(storage: string, sectionHeading: string, origin
   if (!range) return { ok: false, error: 'unsupported_span' };
   const [start, end] = range;
   const slice = storage.slice(start, end);
-  // A match that runs into a code macro would rewrite code as prose: refuse it.
-  if (/<ac:(?:structured-macro|link|emoticon|image)\b|<ri:/.test(slice)) return { ok: false, error: 'unsupported_span' };
+  // A match that runs into a macro, a link, a comment marker or a date would rewrite it as prose: refuse.
+  if (INLINE_OBJECT.test(slice)) return { ok: false, error: 'unsupported_span' };
   const blockTags = tagsIn(slice, start).filter((t) => BLOCK_TAGS.has(t.name) && !VOID_TAGS.has(t.name));
   const replacement = blockTags.length > 0 ? blockXhtml(proposed, blockTags[0]!.name) : inlineXhtml(proposed);
   return { ok: true, kind: 'text', storage: storage.slice(0, start) + replacement + storage.slice(end) };

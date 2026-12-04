@@ -8,7 +8,7 @@
 //
 // Each block keeps a map from its normalised text back to raw storage offsets, so an edit can replace
 // only the characters that change and leave inline formatting (`<code>`, links, bold) around them.
-import { balance, cdataSafe, escapeXml, normalizeMapped, normalizeWhitespace, sectionRanges, stripFence, type Mapped } from './storage-edit';
+import { balance, BLOCK_STRUCTURE, cdataSafe, escapeXml, INLINE_OBJECT, normalizeMapped, normalizeWhitespace, sectionRanges, stripCodeFence, stripFence, type Mapped } from './storage-edit';
 
 export type BlockKind = 'paragraph' | 'code' | 'list-item' | 'heading' | 'table-cell';
 
@@ -105,8 +105,8 @@ export function linkText(inner: string): string {
   return title ? decodeAttr(title[1] ?? '') : '';
 }
 
-/** Inline objects a prose edit must never cut through or rewrite as plain text (BUG-05). */
-const INLINE_OBJECT = /<ac:(?:structured-macro|link|emoticon|image)\b|<ri:/;
+/** Any tag at all: the whole-block plain-text fallback only runs on blocks without markup. */
+const ANY_TAG = /<\/?[a-zA-Z]/;
 
 // ---------------------------------------------------------------------------
 // Extraction
@@ -232,6 +232,16 @@ export function extractBlocks(storage: string): PageBlock[] {
         const stopAt = storage.indexOf('</ac:link>', close);
         const linkEnd = stopAt < 0 ? n : stopAt + '</ac:link>'.length;
         const text = linkText(storage.slice(close + 1, stopAt < 0 ? n : stopAt));
+        for (const c of text) sink().push({ c, from: i, to: linkEnd });
+        i = linkEnd;
+        continue;
+      }
+      if (!isClose && name === 'a' && !selfClosing && /\bdata-card-appearance=/.test(tagText)) {
+        // A smart link shows its URL (or the linked page's card) as text. Like <ac:link>, it is one
+        // atomic object: every character maps to the whole <a>…</a>, so an edit touching it is refused.
+        const stopAt = storage.indexOf('</a>', close);
+        const linkEnd = stopAt < 0 ? n : stopAt + '</a>'.length;
+        const text = decodedChars(storage, close + 1, stopAt < 0 ? n : stopAt).map((c) => c.c).join('');
         for (const c of text) sink().push({ c, from: i, to: linkEnd });
         i = linkEnd;
         continue;
@@ -498,43 +508,146 @@ function splice(storage: string, start: number, end: number, text: string): stri
 }
 
 /** Replaces normalised [s, e) of a prose block with `text`, touching only the characters that differ. */
+type Hunk = { s: number; e: number; text: string };
+
+const TOKEN = /\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu;
+/** Above this many token pairs the diff falls back to one change region (prefix and suffix trimmed). */
+const MAX_DIFF_CELLS = 250_000;
+
+/**
+ * The changes from `old` to `neu` as hunks over `old` (offsets shifted by `base`): a word-level diff,
+ * so two renames in one sentence become two small edits instead of one edit across the formatting
+ * between them.
+ */
+export function diffHunks(old: string, neu: string, base = 0): Hunk[] {
+  let p = 0;
+  while (p < old.length && p < neu.length && old[p] === neu[p]) p++;
+  let q = 0;
+  while (q < old.length - p && q < neu.length - p && old[old.length - 1 - q] === neu[neu.length - 1 - q]) q++;
+  const a = old.slice(p, old.length - q);
+  const b = neu.slice(p, neu.length - q);
+  if (!a && !b) return [];
+  const ta = [...a.matchAll(TOKEN)].map((x) => ({ tok: x[0], at: x.index ?? 0 }));
+  const tb = [...b.matchAll(TOKEN)].map((x) => x[0]);
+  const n = ta.length;
+  const m = tb.length;
+  if (n === 0 || m === 0 || n * m > MAX_DIFF_CELLS) return [{ s: base + p, e: base + p + a.length, text: b }];
+  const w = m + 1;
+  const dp = new Int32Array((n + 1) * w);
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      dp[i * w + j] = ta[i]!.tok === tb[j] ? dp[(i + 1) * w + j + 1]! + 1 : Math.max(dp[(i + 1) * w + j]!, dp[i * w + j + 1]!);
+    }
+  }
+  const hunks: Hunk[] = [];
+  let open: Hunk | null = null;
+  const posOf = (i: number) => (i < n ? ta[i]!.at : a.length);
+  const close = () => {
+    if (open) hunks.push(open);
+    open = null;
+  };
+  let i = 0;
+  let j = 0;
+  while (i < n || j < m) {
+    if (i < n && j < m && ta[i]!.tok === tb[j] && dp[i * w + j] === dp[(i + 1) * w + j + 1]! + 1) {
+      close();
+      i++;
+      j++;
+    } else if (j >= m || (i < n && dp[(i + 1) * w + j]! >= dp[i * w + j + 1]!)) {
+      open ??= { s: posOf(i), e: posOf(i), text: '' };
+      i++;
+      open.e = posOf(i);
+    } else {
+      open ??= { s: posOf(i), e: posOf(i), text: '' };
+      open.text += tb[j]!;
+      j++;
+    }
+  }
+  close();
+  return hunks.map((h) => ({ s: base + p + h.s, e: base + p + h.e, text: h.text }));
+}
+
+/**
+ * Replaces normalised [s, e) of a prose block with `text`, touching only the words that differ. Each
+ * change must stay inside one run of text: a change that would cut a link, a comment marker, a date,
+ * a macro or block structure, or turn formatted text into plain text, refuses the whole edit (the
+ * reviewer saw a text diff, not the markup it would lose). Plain-text blocks may be rewritten whole.
+ */
 function editProse(storage: string, block: PageBlock, s: number, e: number, text: string): string | undefined {
   const m = block.mapped;
-  const old = m.text.slice(s, e);
-  let p = 0;
-  while (p < old.length && p < text.length && old[p] === text[p]) p++;
-  let q = 0;
-  while (q < old.length - p && q < text.length - p && old[old.length - 1 - q] === text[text.length - 1 - q]) q++;
-  const ns = s + p;
-  const ne = e - q;
-  const mid = text.slice(p, text.length - q);
-  const safe = (r: [number, number] | undefined): r is [number, number] => !!r && !INLINE_OBJECT.test(storage.slice(r[0], r[1]));
-  if (ns === ne) {
-    // An insertion between two characters of one link or mention would land outside it: refuse.
-    if (ns > 0 && ns < m.text.length && m.from[ns - 1] === m.from[ns] && m.to[ns - 1] === m.to[ns] && INLINE_OBJECT.test(storage.slice(m.from[ns]!, m.to[ns]!))) {
-      return undefined;
+  const hunks = diffHunks(m.text.slice(s, e), text, s);
+  const edits: { from: number; to: number; text: string }[] = [];
+  let ok = true;
+  for (const h of hunks) {
+    if (h.s === h.e) {
+      // An insertion between two characters of one atomic object (link, mention) would land outside it.
+      const k = h.s;
+      if (k > 0 && k < m.text.length && m.from[k - 1] === m.from[k] && m.to[k - 1] === m.to[k] && INLINE_OBJECT.test(storage.slice(m.from[k]!, m.to[k]!))) {
+        ok = false;
+        break;
+      }
+      // An invisible object (status lozenge, emoticon, date) can hide inside a collapsed space. Words
+      // inserted there could land on either side of it and reorder the sentence around it: refuse.
+      const hides = (x: number) => x >= 0 && x < m.text.length && m.text[x] === ' ' && INLINE_OBJECT.test(storage.slice(m.from[x]!, m.to[x]!));
+      if (hides(k - 1) || hides(k)) {
+        ok = false;
+        break;
+      }
+      let at = k > 0 ? m.to[k - 1]! : m.from[0]!;
+      // Punctuation or a space after a link or bold word belongs outside it: step over closing tags.
+      if (k > 0 && /^[\s.,;:!?)\]]/.test(h.text)) {
+        for (let close = /^<\/[a-zA-Z][\w:-]*\s*>/.exec(storage.slice(at)); close && at + close[0].length <= block.end; close = /^<\/[a-zA-Z][\w:-]*\s*>/.exec(storage.slice(at))) {
+          at += close[0].length;
+        }
+      }
+      edits.push({ from: at, to: at, text: h.text });
+      continue;
     }
-    const at = ns > 0 ? m.to[ns - 1]! : m.from[0]!;
-    return splice(storage, at, at, escapeXml(mid));
+    const r = balance(storage, m.from[h.s]!, m.to[h.e - 1]!, block.start, block.end);
+    const slice = r ? storage.slice(r[0], r[1]) : '';
+    // Formatting tags inside the range are fine only when the change deletes the formatted words
+    // outright; replacing them would silently drop the formatting.
+    if (!r || INLINE_OBJECT.test(slice) || BLOCK_STRUCTURE.test(slice) || (h.text !== '' && ANY_TAG.test(slice))) {
+      ok = false;
+      break;
+    }
+    edits.push({ from: r[0], to: r[1], text: h.text });
   }
-  const narrow = balance(storage, m.from[ns]!, m.to[ne - 1]!, block.start, block.end);
-  if (safe(narrow)) return splice(storage, narrow[0], narrow[1], escapeXml(mid));
-  // The changed characters straddle formatting: rewrite the block's text as plain text instead.
+  const ordered = [...edits].sort((x, y) => x.from - y.from);
+  for (let k = 1; ok && k < ordered.length; k++) if (ordered[k]!.from < ordered[k - 1]!.to) ok = false;
+  if (ok) {
+    let out = storage;
+    for (const ed of ordered.reverse()) out = splice(out, ed.from, ed.to, escapeXml(ed.text));
+    return out;
+  }
+  // A change straddles markup: rewrite the block's text as plain text instead, but only when the
+  // block has no markup at all (bold, code, links and dates would silently go).
   const whole = balance(storage, m.from[0]!, m.to[m.to.length - 1]!, block.start, block.end);
-  if (!safe(whole)) return undefined;
+  if (!whole || ANY_TAG.test(storage.slice(whole[0], whole[1]))) return undefined;
   return splice(storage, whole[0], whole[1], escapeXml(m.text.slice(0, s) + text + m.text.slice(e)));
 }
 
 /** Applies a resolved target. Code: CDATA (or escaped `<pre>`) text, raw. Prose: escaped, one line. */
 export function editBlock(storage: string, t: Target, proposedText: string): BlockEditResult {
   const { block } = t;
-  const proposed = stripFence(proposedText);
   if (block.kind === 'code') {
-    const body = block.pre ? escapeXml(proposed) : cdataSafe(proposed);
-    if (!t.span) return { ok: true, kind: 'code', blockId: block.blockId, storage: splice(storage, block.start, block.end, body) };
+    // Code keeps the first line's indentation (stripCodeFence), unlike prose.
+    const code = stripCodeFence(proposedText);
+    if (!t.span) {
+      const body = block.pre ? escapeXml(code) : cdataSafe(code);
+      return { ok: true, kind: 'code', blockId: block.blockId, storage: splice(storage, block.start, block.end, body) };
+    }
     const [s, e] = t.span;
-    return { ok: true, kind: 'code', blockId: block.blockId, storage: splice(storage, block.mapped.from[s]!, block.mapped.to[e - 1]!, body) };
+    const from = block.mapped.from[s]!;
+    const to = block.mapped.to[e - 1]!;
+    // Spans are matched with whitespace collapsed. A one-line draft whose match crosses a line break
+    // would join two lines: refuse it (the agent can send the whole block or keep the break).
+    const span = stripFence(proposedText);
+    if (/\n|<br\b/i.test(storage.slice(from, to)) && !span.includes('\n')) return { ok: false, error: 'unsupported_span' };
+    const body = block.pre ? escapeXml(span) : cdataSafe(span);
+    return { ok: true, kind: 'code', blockId: block.blockId, storage: splice(storage, from, to, body) };
   }
+  const proposed = stripFence(proposedText);
   const line = block.mapped.text.includes('`') ? normalizeWhitespace(proposed) : stripTicks(proposed);
   const [s, e] = t.span ?? [0, block.mapped.text.length];
   const out = editProse(storage, block, s, e, line);
@@ -558,7 +671,10 @@ export function applyBlockEdit(storage: string, req: { blockId: string; sectionH
   const byId = blocks.find((b) => b.blockId === req.blockId);
   let target = byId && fits(byId);
   if (!target) {
-    const all = blocks.map(fits).filter((x): x is Target => !!x);
+    // Only a whole-block original may move to another block (the page was edited above it, so the
+    // IDs shifted). A span draft whose block no longer holds the span is stale: another block that
+    // happens to contain the same words is not the one the reviewer saw (review 2026-12-04).
+    const all = blocks.map((b) => (locateInBlock(b, original) === 'whole' ? ({ block: b } as Target) : undefined)).filter((x): x is Target => !!x);
     const want = req.sectionHeading ? headingKey(req.sectionHeading) : '';
     const sameSection = all.filter((x) => headingKey(x.block.section) === want);
     const pool = sameSection.length > 0 ? sameSection : all;

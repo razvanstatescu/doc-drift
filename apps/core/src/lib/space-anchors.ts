@@ -6,7 +6,7 @@ import { PAGE_STATE_LABELS } from '@dds/shared';
 import { appCannotRead } from './access';
 import { anchorKey, type AnchorInput } from './anchors';
 import { saveBindings } from './bindings-service';
-import { getPageStorage, getSpaceIdByKey, listSpacePages, pageOperations } from './confluence';
+import { getPageInfo, getPageStorage, getSpaceIdByKey, listSpacePages, pageOperations } from './confluence';
 import { stateTitle } from './copy';
 import { bindingCountsFor, bindingsForPage, ensureSchema } from './db';
 import { MESSAGES } from './review-service';
@@ -108,6 +108,10 @@ export async function saveSpaceAnchors(
     return { ok: false, error: 'bad_request', message: `Save at most ${SPACE_SUGGEST_LIMITS.maxSaveItems} pages at a time.` };
   }
   await ensureSchema();
+  // The space key comes from the caller. Each page must really be in that space (read asUser), or an
+  // editor could file a page under a watched space and bypass the admin's space selection.
+  const space = ctx.spaceKey ? await getSpaceIdByKey(ctx.user, ctx.spaceKey) : undefined;
+  if (ctx.spaceKey && (!space || space.status >= 300 || !space.id)) return { ok: false, error: 'not_visible', message: 'Space not found or not visible to you.' };
   const results: SaveSpaceItemResult[] = [];
   for (const raw of items) {
     const item = (raw ?? {}) as { pageId?: unknown; anchors?: unknown };
@@ -125,6 +129,13 @@ export async function saveSpaceAnchors(
     if (!ops.ops.has('update')) {
       results.push({ pageId, ok: false, error: 'forbidden', message: MESSAGES.needsEdit });
       continue;
+    }
+    if (space?.id) {
+      const info = await getPageInfo(ctx.user, pageId);
+      if (info.status >= 300 || (info.spaceId !== undefined && String(info.spaceId) !== space.id)) {
+        results.push({ pageId, ok: false, error: 'bad_request', message: `This page is not in ${ctx.spaceKey}.` });
+        continue;
+      }
     }
     if (await appCannotRead(ctx.app, pageId)) {
       results.push({ pageId, ok: false, error: 'restricted', message: MESSAGES.restricted });

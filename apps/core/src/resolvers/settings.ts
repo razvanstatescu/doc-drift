@@ -2,9 +2,10 @@
 // so every function checks that the caller is a Confluence administrator, asUser.
 import api, { webTrigger } from '@forge/api';
 import Resolver from '@forge/resolver';
-import { DEFAULT_IGNORE_GLOBS } from '@dds/matcher';
+import { DEFAULT_IGNORE_GLOBS, GlobCache, pathMatchStrength } from '@dds/matcher';
 import { currentUserIsAdmin, listSpaces } from '../lib/confluence';
-import { ensureSchema, relayActivity } from '../lib/db';
+import { anchoredPageCount, bindingsForRepos, ensureSchema, relayActivity } from '../lib/db';
+import { repoCandidates } from '../lib/anchors';
 import { DEMO_CHANGE_RECORD, DEMO_PR_ID } from '../lib/demo';
 import { ingestRecord } from '../lib/ingest';
 import {
@@ -58,6 +59,10 @@ resolver.define('load', async ({ payload, context }) => {
       return relayActivity();
     }, { lastRecord: null, repos: [], records30d: 0 }),
   ]);
+  const anchoredPages = await soft('ANCHORED', async () => {
+    await ensureSchema();
+    return anchoredPageCount();
+  }, 0);
   return {
     ok: true,
     ingestUrl,
@@ -76,6 +81,7 @@ resolver.define('load', async ({ payload, context }) => {
     spaces: spaces.spaces.map((s) => ({ key: s.key, name: s.name })),
     spacesTruncated: spaces.truncated,
     demoPrId: DEMO_PR_ID,
+    anchoredPages,
   };
 });
 
@@ -108,7 +114,22 @@ resolver.define('saveSettings', async ({ payload }) => {
 resolver.define('replayDemo', async () => {
   if (!(await currentUserIsAdmin(api.asUser()))) return DENIED;
   const res = await ingestRecord(DEMO_CHANGE_RECORD, 'demo', `demo#${DEMO_PR_ID}#${Date.now()}`);
-  return { ok: true, changeRecordId: res.changeRecordId };
+  // On a fresh site no page is anchored to the demo PR's files, so the replay flags nothing. Say so.
+  const anchoredPages = await soft('DEMO_ANCHORS', () => demoAnchoredPages(), null);
+  return { ok: true, changeRecordId: res.changeRecordId, anchoredPages, files: DEMO_CHANGE_RECORD.files.map((f) => f.oldPath ?? f.path) };
 });
+
+/** Pages with a path or glob anchor on one of the demo PR's files (whole-repo anchors never flag alone). */
+async function demoAnchoredPages(): Promise<number> {
+  await ensureSchema();
+  const globs = new GlobCache();
+  const bindings = await bindingsForRepos(repoCandidates(DEMO_CHANGE_RECORD));
+  const pages = new Set<string>();
+  for (const b of bindings) {
+    if (b.anchorType === 'repo') continue;
+    if (DEMO_CHANGE_RECORD.files.some((f) => pathMatchStrength(b, f, globs) > 0)) pages.add(b.pageId);
+  }
+  return pages.size;
+}
 
 export const handler = resolver.getDefinitions();

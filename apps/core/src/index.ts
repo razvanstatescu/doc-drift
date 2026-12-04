@@ -17,7 +17,7 @@ export {
 } from './actions';
 export { handler as bylineHandler } from './resolvers/byline';
 export { handler as settingsHandler } from './resolvers/settings';
-export { devDriver } from './triggers/dev-driver';
+export { devDriver } from './triggers/dev-driver'; // DEV-ONLY (H1): removed by scripts/release/prepare-core-production.sh
 export { confluencePageEvent, escalate, jiraEvent, purge } from './triggers/product-events';
 
 interface WebTriggerRequest {

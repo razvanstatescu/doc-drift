@@ -43,6 +43,9 @@ export const COPY = {
   affectedSection: 'Affected section',
   proposedFix: 'Proposed fix',
   renamedAnchors: 'Renamed anchors',
+  renamedAnchorsHelp: 'Until you choose, Doc Drift also watches the new path.',
+  anchorMoved: 'Anchor moved to the new path.',
+  anchorKept: 'Kept the anchor on the old path.',
   noAffectedSection: 'No section on this page names the changed files. Read the whole page before you verify it.',
   summaryOnly: 'Full diff is visible to page editors.',
   acceptFix: 'Accept fix',
@@ -98,13 +101,15 @@ export const COPY = {
   unsaved: 'You have unsaved changes.',
   saveFailed: "Couldn't save the anchors.",
   anchorsRemoved: 'Anchors removed. This page is Unanchored.',
+  nothingToSave: 'Nothing to save. Pick a suggestion or add an anchor.',
+  seededChange: 'Seeded demo pull request. It is not in Bitbucket.',
 
   // Dashboard
   noSpace: 'No space in context',
   noSpaceBody: "Open the Drift dashboard from a space's sidebar.",
   dashboardLead: 'Agents are told not to trust Possibly stale and Stale pages until someone reviews them.',
   pagesWithDrift: 'Pages with drift',
-  rankedBy: 'Ranked by severity, then state and open changes.',
+  rankedBy: 'Ranked by severity, then state and open changes. To review a page, open it and click the Doc Drift badge under its title.',
   ownerBacklog: 'Owner backlog',
   ownerTable: 'Open changes by page owner',
   noOwner: 'No owner',
@@ -114,7 +119,7 @@ export const COPY = {
   kpiPossiblyStale: 'Possibly stale',
   kpiStale: 'Stale',
   kpiMedian: 'Median time to verify',
-  review: 'Review',
+  review: 'Open page',
   stateFilter: 'Show',
   noFilterMatch: 'No pages in this state.',
 
@@ -194,6 +199,9 @@ export const dismissHelp = (n: number): string =>
 /** "Dismissed 2 changes as not relevant." */
 export const dismissedTitle = (n: number, reasonLabel: string): string => `Dismissed ${plural(n, 'change')} as ${reasonLabel.toLowerCase()}.`;
 
+/** "Dismissed 1 of 2 changes." A partial dismiss reloads the panel and says how far it got. */
+export const dismissedPartTitle = (done: number, total: number): string => `Dismissed ${done} of ${plural(total, 'change')}.`;
+
 /** "The 2 open changes stay on the page until someone reviews them." */
 export const snoozedBody = (n: number): string => `The ${plural(n, 'open change')} stay on the page until someone reviews them.`;
 
@@ -201,6 +209,10 @@ export const snoozedBody = (n: number): string => `The ${plural(n, 'open change'
 export const acceptAllHelp = (n: number): string => (n === 1 ? 'Accepts the draft above.' : `Accepts ${n} drafts in page order.`);
 
 /** "Saved 3 anchors. This page is Verified." */
+/** Under Save on the Anchors tab while changes are open: saving also closes them (bindings-service). */
+export const saveClosesChanges = (n: number): string =>
+  `Saving replaces the anchors, closes the ${plural(n, 'open change')} and marks this page Verified.`;
+
 export const anchorsSavedTitle = (n: number, statusLabel = 'Verified'): string =>
   n === 0 ? COPY.anchorsRemoved : `Saved ${plural(n, 'anchor')}. This page is ${statusLabel}.`;
 

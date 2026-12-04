@@ -2,9 +2,39 @@
 // encrypted secret store; only a short fingerprint is kept in plain storage, for display.
 import { createHash, randomBytes } from 'node:crypto';
 import { kvs } from '@forge/kvs';
+import { DEFAULT_IGNORE_GLOBS } from '@dds/matcher';
 import { normalizeSettings, type AppSettings } from './ingest-rules';
 
 const SETTINGS_KEY = 'settings';
+/** The default ignore globs offered when the settings were last saved (see `withNewDefaults`). */
+const OFFERED_DEFAULTS_KEY = 'settings-offered-defaults';
+
+/**
+ * The defaults before 2026-12: what every install that saved settings until then was offered. A
+ * stored settings record without an offered list was saved against these.
+ */
+export const LEGACY_DEFAULT_IGNORE_GLOBS: readonly string[] = [
+  '**/*.test.*',
+  '**/__tests__/**',
+  '**/*.lock',
+  'package-lock.json',
+  'yarn.lock',
+  'pnpm-lock.yaml',
+  '**/*.snap',
+  '**/dist/**',
+  '**/*.md',
+];
+
+/**
+ * Stored settings keep their ignore globs, so a default added later never reached sites that had
+ * saved settings. Add each default that was not offered at the last save, once. A default the admin
+ * removed was offered, so it stays removed.
+ */
+export function withNewDefaults(settings: AppSettings, offered: readonly string[] | undefined, defaults: readonly string[] = DEFAULT_IGNORE_GLOBS): AppSettings {
+  const seen = offered ?? LEGACY_DEFAULT_IGNORE_GLOBS;
+  const missing = defaults.filter((g) => !seen.includes(g) && !settings.ignoreGlobs.includes(g));
+  return missing.length === 0 ? settings : { ...settings, ignoreGlobs: [...settings.ignoreGlobs, ...missing] };
+}
 const SECRET_KEY = 'relay-secret';
 const SECRET_META_KEY = 'relay-secret-meta';
 const PING_KEY = 'relay-ping';
@@ -18,11 +48,17 @@ export interface SecretMeta {
 
 /** Stored settings, normalized: defaults filled in, legacy `notifyDelaySeconds` mapped to minutes. */
 export async function getSettings(): Promise<AppSettings> {
-  return normalizeSettings((await kvs.get<unknown>(SETTINGS_KEY)) ?? undefined);
+  const stored = (await kvs.get<unknown>(SETTINGS_KEY)) ?? undefined;
+  const settings = normalizeSettings(stored);
+  // Never saved: the normalised defaults already hold every current default.
+  if (stored === undefined) return settings;
+  const offered = (await kvs.get<string[]>(OFFERED_DEFAULTS_KEY)) ?? undefined;
+  return withNewDefaults(settings, Array.isArray(offered) ? offered : undefined);
 }
 
 export async function saveSettings(settings: AppSettings): Promise<void> {
   await kvs.set(SETTINGS_KEY, settings);
+  await kvs.set(OFFERED_DEFAULTS_KEY, [...DEFAULT_IGNORE_GLOBS]);
 }
 
 export async function getRelaySecret(): Promise<string | undefined> {

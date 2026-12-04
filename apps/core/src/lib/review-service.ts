@@ -21,6 +21,7 @@ import {
   eventChangesSince,
   getEventFull,
   openEventsForPage,
+  MAX_EXCLUDE_PATHS,
   setBindingExclude,
   eventDetailsForPage,
   getBinding,
@@ -29,8 +30,11 @@ import {
   getRenameProposal,
   incrementDismissCount,
   openRenameProposals,
+  openRenameProposalsForBinding,
+  type RenameProposalRow,
   ownerCounts,
   recordVerification,
+  resolveEvents,
   resolveOpenEvents,
   snoozeOpenEvents,
   statePagesAmong,
@@ -237,14 +241,24 @@ export async function pageDrift(pageId: string, reader: Requester, access: Drift
 // ---------------------------------------------------------------------------
 // Writes (callers have passed the gate)
 // ---------------------------------------------------------------------------
-export async function markVerified(pageId: string, actor: string | null, rawNote: unknown, gate: Gate, method: 'manual' | 'agent' | 'dev' = 'manual') {
+export async function markVerified(
+  pageId: string,
+  actor: string | null,
+  rawNote: unknown,
+  gate: Gate,
+  method: 'manual' | 'agent' | 'dev' = 'manual',
+  rawEventIds?: unknown,
+) {
   const denied = await gate(pageId, 'read');
   if (denied) return denied;
   await ensureSchema();
   // UX observation 1: an Unanchored page has nothing to verify; "Marked verified." would mislead.
   if ((await bindingsForPage(pageId)).length === 0) return fail('unanchored', MESSAGES.nothingToVerify);
   const note = cleanNote(rawNote);
-  const closed = await resolveOpenEvents(pageId, actor);
+  // The panel sends the changes it showed. A change that flagged while the panel was open stays open:
+  // nobody has seen it, so the page must not read Verified because of it.
+  const shown = Array.isArray(rawEventIds) ? rawEventIds.filter((x): x is string => typeof x === 'string' && x !== '').slice(0, 200) : null;
+  const closed = shown ? await resolveEvents(pageId, shown, actor) : await resolveOpenEvents(pageId, actor);
   const current = await getPageState(pageId);
   await recordVerification({
     id: randomUUID(),
@@ -277,7 +291,9 @@ export async function dismissEvent(eventId: unknown, reason: unknown, actor: str
   if (event.status !== 'open' || !(await dismissEventRow(eventId, reason satisfies DismissReason, actor))) {
     return fail('not_open', MESSAGES.eventGone);
   }
-  await incrementDismissCount(event.bindingId);
+  // Only a wrong alert dampens the anchor. "Already updated" means the alert was right (the page was
+  // fixed by hand), so it must not make the next real change quieter.
+  if (reason !== 'already_updated') await incrementDismissCount(event.bindingId);
   // UX observation: dismissing the last open change is a review. Record who did it, so the panel says
   // "Verified by Dana" instead of an anonymous "Verified".
   if ((await openEventsForPage(event.pageId)).length === 0) {
@@ -318,6 +334,24 @@ export async function snoozePage(pageId: string, rawDays: unknown, gate: Gate) {
   return { ok: true, ...stateWords(state.status), snoozedUntil: until, message: `Snoozed for ${days} ${days === 1 ? 'day' : 'days'}.` };
 }
 
+/**
+ * The open proposals that lead from the anchor's current path to `target.from`, oldest first
+ * (empty when the target starts at the current path), or undefined when they don't connect.
+ */
+export function renameChain(current: string, target: RenameProposalRow, open: RenameProposalRow[]): RenameProposalRow[] | undefined {
+  if (current === target.from) return [];
+  const steps: RenameProposalRow[] = [];
+  let at = current;
+  for (let i = 0; i < 10; i++) {
+    const next = open.find((p) => p.id !== target.id && p.from === at && !steps.includes(p));
+    if (!next) return undefined;
+    steps.push(next);
+    at = next.to;
+    if (at === target.from) return steps;
+  }
+  return undefined;
+}
+
 export async function decideRename(proposalId: unknown, decision: 'accepted' | 'rejected', actor: string | null, gate: Gate) {
   if (typeof proposalId !== 'string' || proposalId === '') return fail('bad_request', MESSAGES.proposalGone);
   await ensureSchema();
@@ -327,11 +361,15 @@ export async function decideRename(proposalId: unknown, decision: 'accepted' | '
   if (denied) return denied;
   if (decision === 'accepted') {
     const binding = await getBinding(proposal.bindingId);
-    if (!binding || binding.pattern !== proposal.from) {
+    // A rename chain: the anchor still names v1, PR A proposed v1 -> v2 and PR B (matched through the
+    // v2 alias) proposed v2 -> v3. Accepting the last step moves the anchor to v3 and settles the rest.
+    const steps = binding ? renameChain(binding.pattern ?? '', proposal, await openRenameProposalsForBinding(binding.id)) : undefined;
+    if (!binding || !steps) {
       await decideRenameProposal(proposalId, 'rejected', actor);
       return fail('binding_changed', MESSAGES.bindingChanged);
     }
     await updateBindingPattern(binding.id, proposal.to);
+    for (const step of steps) await decideRenameProposal(step.id, 'accepted', actor);
   }
   if (!(await decideRenameProposal(proposalId, decision, actor))) return fail('not_found', MESSAGES.proposalGone);
   const state = await refreshPage(proposal.pageId);
@@ -453,10 +491,25 @@ export async function stopWatchingPath(eventId: unknown, actor: string | null, g
     const current = binding.exclude ?? [];
     excluded = paths.filter((p) => !current.includes(p));
     if (excluded.length === 0 && current.length > 0) return fail('nothing_open', MESSAGES.stopWatchingNothing);
+    // The list is capped: say so instead of reporting success and storing nothing.
+    if (current.length + excluded.length > MAX_EXCLUDE_PATHS) {
+      return fail('too_many', `This anchor already skips ${current.length} files. Narrow its path or glob in Anchors instead.`);
+    }
     await setBindingExclude(binding.id, [...current, ...excluded]);
     action = 'narrowed';
   }
   if (event.status === 'open') await dismissEventRow(eventId, 'not_relevant', actor);
+  // Other open changes on this anchor that it no longer watches close too (removed anchor: all of
+  // them; narrowed: those whose files are all excluded now). Otherwise the page stays flagged for a
+  // path the person just stopped watching.
+  const nowExcluded = new Set([...(binding.exclude ?? []), ...excluded].map(normalizePath));
+  for (const other of await openEventsForPage(event.pageId)) {
+    if (other.id === eventId || other.bindingId !== binding.id) continue;
+    const otherPaths = other.files.map(normalizePath);
+    if (action === 'removed' || (otherPaths.length > 0 && otherPaths.every((p) => nowExcluded.has(p)))) {
+      await dismissEventRow(other.id, 'not_relevant', actor);
+    }
+  }
   const state = await refreshPage(event.pageId);
   const label = anchorLabel(binding);
   const what = paths.length === 1 ? paths[0]! : plural(paths.length, 'file');

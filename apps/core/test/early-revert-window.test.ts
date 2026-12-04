@@ -10,7 +10,7 @@ vi.mock('@forge/sql', () => ({
       bindParams: (...params: unknown[]) => ({
         execute: async () => {
           calls.push({ q, params });
-          return { rows: [{ id: 'r1', title: 'Revert "Bump deps"', pr_id: 7 }] };
+          return { rows: [{ id: 'r1', title: 'Revert "Bump deps"', pr_id: 7, files: JSON.stringify([{ path: 'package.json', status: 'modified' }, { path: 'b.ts', oldPath: 'a.ts', status: 'renamed' }]) }] };
         },
       }),
     }),
@@ -33,6 +33,7 @@ describe('revertCandidates', () => {
     expect(q).toMatch(/received_at < \(SELECT received_at FROM change_record WHERE id = \?\)/);
     expect(q).toMatch(/received_at >= DATE_SUB\(\(SELECT received_at FROM change_record WHERE id = \?\), INTERVAL 24 HOUR\)/);
     expect(params).toEqual(['nano-soft-dev/payments-api', 'Revert "%', 'change-1', 'change-1']);
-    expect(rows).toEqual([{ id: 'r1', title: 'Revert "Bump deps"', prId: 7 }]);
+    // Each revert's changed paths (old and new) come back too: an early revert must share one with the PR.
+    expect(rows).toEqual([{ id: 'r1', title: 'Revert "Bump deps"', prId: 7, paths: ['package.json', 'b.ts', 'a.ts'] }]);
   });
 });

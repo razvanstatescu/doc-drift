@@ -118,7 +118,14 @@ describe('eventView', () => {
       status: 'open',
       snoozedUntil: null,
       url: 'https://bitbucket.org/nano-soft-dev/payments-api/pull-requests/482',
+      seeded: false,
     });
+  });
+
+  it('never links the seeded demo replay to Bitbucket (PR #482 is not on the reader\'s site)', () => {
+    expect(eventView({ ...base, origin: 'demo' }, NOW)).toMatchObject({ url: null, seeded: true });
+    expect(eventView({ ...base, origin: 'dev' }, NOW)).toMatchObject({ url: null, seeded: true });
+    expect(eventView({ ...base, origin: 'relay' }, NOW)).toMatchObject({ seeded: false, url: expect.stringContaining('/pull-requests/482') });
   });
 
   it('marks snoozed events and leaves Jira events without files', () => {

@@ -17,7 +17,7 @@ import ForgeReconciler, {
   useProductContext,
 } from '@forge/react';
 import { invoke, rovo, view } from '@forge/bridge';
-import { COPY, dismissedTitle, snoozedBody, stoppedWatching, tabLabel, unwatchedBody } from '../shared/copy';
+import { COPY, dismissedPartTitle, dismissedTitle, snoozedBody, stoppedWatching, tabLabel, unwatchedBody } from '../shared/copy';
 import { CodeText, ErrorState, Loading, Muted, Notice, SPACE, StateBadge, UnwatchedNotice } from '../shared/components';
 import { FIX_NOT_FOUND_BODY, FIX_NOT_FOUND_TITLE, acceptedTitle, fixPrompt, joinList, openProposals, pageOrder, proposalSource, rovoOpenPayload } from '../shared/fix';
 import {
@@ -35,12 +35,13 @@ import {
   reviewEvents,
   snoozedUntilOf,
   sortEvents,
+  staleReason,
   trustLine,
   usableQuickFixes,
   verifiedContextLine,
 } from '../shared/format';
 import { AnchorEditor } from './anchors';
-import { ProposedFixSection, ReviewPanel } from './review';
+import { ProposedFixSection, RenamedAnchors, ReviewPanel } from './review';
 
 const EMPTY = [];
 const errorText = (e) => String(e?.message || e || 'Unknown error');
@@ -242,6 +243,7 @@ const App = () => {
       {why ? (
         <Stack space={SPACE.tight}>
           <CodeText text={why} />
+          {state === 'stale' ? <Muted>{staleReason(events)}</Muted> : null}
           <Muted>{trustLine(snoozedUntil)}</Muted>
         </Stack>
       ) : (
@@ -274,8 +276,13 @@ const App = () => {
         await load();
       }}
       onError={(msg) => setNotice({ appearance: 'error', ...msg })}
+      openChanges={n}
     />
   );
+
+  const acceptRename = (p) => run(`accept:${p.id}`, () => invoke('acceptRename', { proposalId: p.id }), { title: COPY.anchorMoved, body: p.to });
+  const rejectRename = (p) => run(`keep:${p.id}`, () => invoke('rejectRename', { proposalId: p.id }), { title: COPY.anchorKept, body: p.from });
+  const renames = data.renameProposals || EMPTY;
 
   if (!reviewing) {
     return (
@@ -284,10 +291,46 @@ const App = () => {
         <Notice notice={notice} />
         {banners}
         <ProposedFixSection proposals={proposals} events={allEvents} caps={caps} busy={busy} onAccept={acceptFix} onReject={rejectFix} onAcceptAll={acceptAllFix} />
+        <RenamedAnchors proposals={renames} canEdit={caps.editAnchors} busy={busy} onAccept={acceptRename} onKeep={rejectRename} />
         {editor}
       </Stack>
     );
   }
+
+  // Dismiss: stop watching first (it closes its own change without dampening the anchor), then
+  // dismiss what is still open. A change closed meanwhile counts as done; a partial result reloads
+  // and says how many went through instead of reporting a total failure.
+  const dismissAll = async (reason, stops) => {
+    const stopped = [];
+    const missed = [];
+    const closed = new Set();
+    for (const t of stops) {
+      try {
+        const res = await invoke('stopWatchingPath', { eventId: t.eventId });
+        if (failed(res)) missed.push(t.path);
+        else {
+          stopped.push(t.path);
+          closed.add(t.eventId);
+        }
+      } catch {
+        missed.push(t.path);
+      }
+    }
+    let done = closed.size;
+    let firstError = null;
+    for (const e of events) {
+      if (closed.has(e.id)) continue;
+      try {
+        const res = await invoke('dismissEvent', { eventId: e.id, reason });
+        if (!failed(res) || res?.error === 'not_open') done += 1;
+        else firstError ??= res;
+      } catch (err) {
+        firstError ??= { ok: false, message: errorText(err) };
+      }
+    }
+    if (done === 0 && firstError) return firstError;
+    return { ok: true, done, stopped, missed, partial: Boolean(firstError), error: firstError ? failMessage(firstError) : null };
+  };
 
   const review = (
     <ReviewPanel
@@ -309,40 +352,27 @@ const App = () => {
       onQuickFix={applyQuickFix}
       pageId={pageId}
       followUps={data.followUps || EMPTY}
-      onVerify={() => run('verify', () => invoke('markVerified', { pageId }), { title: COPY.verified, body: COPY.reloadBadge, reload: true })}
+      onVerify={() => run('verify', () => invoke('markVerified', { pageId, eventIds: events.map((e) => e.id) }), { title: COPY.verified, body: COPY.reloadBadge, reload: true })}
       onSnooze={() =>
         run('snooze', () => invoke('snoozePage', { pageId, days: 7 }), { title: COPY.snoozed, body: `${snoozedBody(n)} ${COPY.reloadBadge}`, reload: true })
       }
       onDismiss={(reason, reasonLabel, stops = []) =>
         run(
           'dismiss',
-          async () => {
-            for (const e of events) {
-              const res = await invoke('dismissEvent', { eventId: e.id, reason });
-              if (failed(res)) return res;
-            }
-            // R-7: after the dismiss, narrow each chosen anchor. A failure here keeps the dismiss.
-            const stopped = [];
-            const missed = [];
-            for (const t of stops) {
-              try {
-                const res = await invoke('stopWatchingPath', { eventId: t.eventId });
-                (failed(res) ? missed : stopped).push(t.path);
-              } catch {
-                missed.push(t.path);
-              }
-            }
-            return { ok: true, stopped, missed };
-          },
+          () => dismissAll(reason, stops),
           (res) => ({
-            ...(res.missed?.length ? { appearance: 'warning', title: COPY.stopWatchFailed } : { title: dismissedTitle(n, reasonLabel) }),
-            body: [stoppedWatching(res.stopped || []), COPY.reloadBadge].filter(Boolean).join(' '),
+            ...(res.partial
+              ? { appearance: 'warning', title: dismissedPartTitle(res.done, n) }
+              : res.missed?.length
+                ? { appearance: 'warning', title: COPY.stopWatchFailed }
+                : { title: dismissedTitle(n, reasonLabel) }),
+            body: [res.partial ? res.error : null, stoppedWatching(res.stopped || []), COPY.reloadBadge].filter(Boolean).join(' '),
             reload: true,
           }),
         )
       }
-      onAcceptRename={(p) => run(`accept:${p.id}`, () => invoke('acceptRename', { proposalId: p.id }), { title: `Anchor moved to ${p.to}.`, body: '' })}
-      onRejectRename={(p) => run(`keep:${p.id}`, () => invoke('rejectRename', { proposalId: p.id }), { title: `Kept the anchor on ${p.from}.`, body: '' })}
+      onAcceptRename={acceptRename}
+      onRejectRename={rejectRename}
     />
   );
 

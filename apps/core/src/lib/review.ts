@@ -162,6 +162,8 @@ export interface EventDetailInput {
   changeFiles: ChangedFile[];
   repo: string | null;
   prId: number | null;
+  /** `demo` for the seeded replay (PR #482 is not a real PR on the reader's site), `dev` for QA. */
+  origin?: string | null;
 }
 
 export interface EventView {
@@ -182,8 +184,10 @@ export interface EventView {
   status: 'open' | 'snoozed';
   /** Epoch ms, when snoozed. */
   snoozedUntil: number | null;
-  /** Bitbucket PR link, when the repo is known. */
+  /** Bitbucket PR link, when the repo is known and the PR is real. */
   url: string | null;
+  /** The seeded demo replay: there is no PR to link to. */
+  seeded: boolean;
 }
 
 /** File rows for an event: the change's files that matched the anchor, with their status and old path. */
@@ -203,8 +207,9 @@ export function eventFiles(paths: string[], changeFiles: ChangedFile[]): EventVi
 
 export function eventView(e: EventDetailInput, now: number): EventView {
   const snoozed = e.snoozedUntil !== undefined && e.snoozedUntil > now;
+  const seeded = e.origin === 'demo' || e.origin === 'dev';
   const url =
-    e.source === 'bitbucket' && e.repo && e.repo.includes('/') && e.prId !== null
+    !seeded && e.source === 'bitbucket' && e.repo && e.repo.includes('/') && e.prId !== null
       ? `https://bitbucket.org/${e.repo}/pull-requests/${e.prId}`
       : null;
   return {
@@ -223,6 +228,7 @@ export function eventView(e: EventDetailInput, now: number): EventView {
     status: snoozed ? 'snoozed' : 'open',
     snoozedUntil: snoozed ? (e.snoozedUntil ?? null) : null,
     url,
+    seeded,
   };
 }
 
@@ -278,14 +284,20 @@ export const mentionToken = (accountId: string, name?: string | null) => {
 };
 const MENTION_TOKEN = /\{\{@([A-Za-z0-9:_-]{1,128})(?:\|([^{}|]{1,100}))?\}\}/g;
 
+/**
+ * Text from Bitbucket or Jira (author names, Jira field values) must never form a mention token:
+ * a display name such as `Eve {{@<accountId>}}` would otherwise @mention that account.
+ */
+export const plainText = (v: string): string => v.replace(/[{}|]/g, '');
+
 /** One sentence per change: "PR #482 (merged by Sam) changed 2 files this page documents." */
 export function notificationLine(g: NotifyGroup): string {
   const label = refLabel(g.ref, g.source);
   if (g.source === 'jira') {
-    const what = g.reason ?? `${label} changed`;
+    const what = g.reason ? plainText(g.reason) : `${label} changed`;
     return `${what}. This page is anchored to it.`;
   }
-  const by = g.authorAccountId ? ` (merged by ${mentionToken(g.authorAccountId, g.author)})` : g.author ? ` (merged by ${g.author})` : '';
+  const by = g.authorAccountId ? ` (merged by ${mentionToken(g.authorAccountId, g.author)})` : g.author ? ` (merged by ${plainText(g.author)})` : '';
   const files = g.fileCount > 0 ? plural(g.fileCount, 'file') : 'an anchor';
   return `${label}${by} changed ${files} this page documents.`;
 }
@@ -568,5 +580,7 @@ export function pageWhySentence(events: (WhyInput & { severity: 'high' | 'medium
   const top = [...events].sort((a, b) => (a.severity === b.severity ? b.score - a.score : a.severity === 'high' ? -1 : 1))[0]!;
   const others = new Set(events.map((e) => e.ref));
   others.delete(top.ref);
-  return others.size > 0 ? `${top.whySentence} ${plural(others.size, 'more change')} ${others.size === 1 ? 'is' : 'are'} open.` : top.whySentence;
+  // The header is read first by everyone: the score and threshold stay on the change card.
+  const lead = top.whySentence.replace(/\s*Score \d+(?:\.\d+)?(?: \(threshold [\d.]+\))?\.\s*$/, '');
+  return others.size > 0 ? `${lead} ${plural(others.size, 'more change')} ${others.size === 1 ? 'is' : 'are'} open.` : lead;
 }

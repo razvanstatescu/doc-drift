@@ -1,6 +1,7 @@
 // Recomputes a page's state from its bindings and open events, stores it, and writes the byline
 // content property asApp. Deterministic and idempotent: running it twice gives the same result.
 import api from '@forge/api';
+import { kvs } from '@forge/kvs';
 import { nextPageState } from '@dds/matcher';
 import type { StoredPageState } from '@dds/shared';
 import { BYLINE_PROPERTY_KEY, bylineValue, displayFiles, refLabel } from './copy';
@@ -105,9 +106,51 @@ export async function refreshPage(pageId: string, opts: RefreshOptions | string 
   const byline = await upsertPageProperty(api.asApp(), pageId, BYLINE_PROPERTY_KEY, value);
   if (byline.status >= 300) {
     console.warn(`DDS_BYLINE_WRITE_FAILED pageId=${pageId} status=${byline.status} op=${byline.op}`);
+    // SQL already holds the new state; the badge would disagree with the agents until the next
+    // transition. The hourly job rewrites the badges listed here.
+    await markBylineRetry(pageId);
   }
   console.log(
     `DDS_PAGE_STATE ${JSON.stringify({ pageId, previous, status, openEventCount: openEvents.length, maxSeverity, title: value.title, tooltip: value.tooltip, bylineStatus: byline.status })}`,
   );
   return { pageId, status, previous, openEventCount: openEvents.length, maxSeverity, byline: { status: byline.status, op: byline.op } };
+}
+
+
+// ---------------------------------------------------------------------------
+// Badge write retries
+// ---------------------------------------------------------------------------
+const BYLINE_RETRY_KEY = 'dds-byline-retry';
+const MAX_BYLINE_RETRIES = 200;
+
+/** Records a page whose badge write failed (best effort: a lost entry heals on the next change). */
+export async function markBylineRetry(pageId: string): Promise<void> {
+  try {
+    const current = (await kvs.get<string[]>(BYLINE_RETRY_KEY)) ?? [];
+    if (!current.includes(pageId)) await kvs.set(BYLINE_RETRY_KEY, [...current, pageId].slice(-MAX_BYLINE_RETRIES));
+  } catch (e) {
+    console.warn(`DDS_BYLINE_RETRY_MARK_FAILED pageId=${pageId} ${String((e as Error)?.message ?? e).slice(0, 200)}`);
+  }
+}
+
+/** Pages whose badge still needs a rewrite. */
+export async function bylineRetries(): Promise<string[]> {
+  try {
+    const v = await kvs.get<string[]>(BYLINE_RETRY_KEY);
+    return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Drops pages whose badge was rewritten (or that no longer exist). */
+export async function clearBylineRetries(done: string[]): Promise<void> {
+  if (done.length === 0) return;
+  try {
+    const left = (await bylineRetries()).filter((id) => !done.includes(id));
+    if (left.length === 0) await kvs.delete(BYLINE_RETRY_KEY);
+    else await kvs.set(BYLINE_RETRY_KEY, left);
+  } catch {
+    // retried on the next run
+  }
 }

@@ -19,6 +19,7 @@ import ForgeReconciler, {
   Lozenge,
   RadioGroup,
   SectionMessage,
+  SectionMessageAction,
   Select,
   Spinner,
   Stack,
@@ -97,6 +98,13 @@ const dateTime = (iso) =>
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+/** Error titles per action, so a failure names what did not happen. */
+const FAILED_TITLE = {
+  save: "Couldn't save the settings.",
+  secret: "Couldn't change the relay secret.",
+  replay: "Couldn't replay the demo pull request.",
+};
+
 /** Form state from stored settings. Text inputs keep strings until save. */
 function toForm(s) {
   return {
@@ -138,9 +146,12 @@ const App = () => {
   const [newSecret, setNewSecret] = useState(null);
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState(null);
+  const [loadKey, setLoadKey] = useState(0);
+  const [demoDone, setDemoDone] = useState(false);
 
   useEffect(() => {
     if (context === undefined) return; // wait for the context so the settings location is saved
+    setData(null);
     invoke('load', { location: context?.extension?.location ?? null })
       .then((res) => {
         // UI Kit's reconciler does not batch state updates in a promise callback: each setter
@@ -149,13 +160,29 @@ const App = () => {
         setData(res);
       })
       .catch((e) => setData({ ok: false, message: String(e?.message || e) }));
-  }, [context === undefined]);
+  }, [context === undefined, loadKey]);
 
   if (!data || (data.ok && !form)) return <Spinner size="medium" label="Loading settings" />;
   if (!data.ok) {
+    // Only a refusal is about rights. A timeout or a crash gets its own title and a way to retry.
+    if (data.error === 'forbidden') {
+      return (
+        <SectionMessage appearance="information" title="Settings are for Confluence administrators">
+          <Text>{data.message}</Text>
+        </SectionMessage>
+      );
+    }
     return (
-      <SectionMessage appearance={data.error === 'forbidden' ? 'information' : 'warning'} title="Settings are for Confluence administrators">
-        <Text>{data.message}</Text>
+      <SectionMessage
+        appearance="warning"
+        title="Couldn't load the settings."
+        actions={[
+          <SectionMessageAction key="retry" onClick={() => setLoadKey((k) => k + 1)}>
+            Try again
+          </SectionMessageAction>,
+        ]}
+      >
+        <Text>{data.message || 'Try again in a moment.'}</Text>
       </SectionMessage>
     );
   }
@@ -172,7 +199,7 @@ const App = () => {
     try {
       await fn();
     } catch (e) {
-      setNotice({ at, appearance: 'error', title: 'Something went wrong. Try again.', body: String(e?.message || e) });
+      setNotice({ at, appearance: 'error', title: FAILED_TITLE[name] || "That didn't go through. Try again.", body: String(e?.message || e) });
     } finally {
       setBusy('');
     }
@@ -194,14 +221,14 @@ const App = () => {
       if (!res.ok) {
         setErrors(res.fieldErrors ?? {});
         setSaved(false);
-        if (!res.fieldErrors) setNotice({ appearance: 'error', title: res.message, body: '' });
+        if (!res.fieldErrors) setNotice({ at: 'save', appearance: 'error', title: res.message || "Couldn't save the settings.", body: '' });
         return;
       }
       setForm(toForm(res.settings));
       setData((d) => ({ ...d, settings: res.settings }));
       setErrors({});
       setSaved(true);
-    });
+    }, 'save');
 
   const rotate = () =>
     run('secret', async () => {
@@ -214,12 +241,24 @@ const App = () => {
   const replay = () =>
     run('replay', async () => {
       const res = await invoke('replayDemo');
-      if (!res.ok) return setNotice({ at: 'demo', appearance: 'error', title: res.message, body: '' });
+      if (!res.ok) return setNotice({ at: 'demo', appearance: 'error', title: res.message || `Couldn't replay PR #${data.demoPrId}.`, body: '' });
+      if (res.anchoredPages === 0) {
+        return setNotice({
+          at: 'demo',
+          appearance: 'warning',
+          title: `Replayed PR #${data.demoPrId}, but no page is anchored to its files yet.`,
+          body: 'Anchor a page to repository payments-api, path scripts/rollback.sh, then replay again.',
+        });
+      }
+      setDemoDone(true);
       setNotice({
         at: 'demo',
         appearance: 'success',
         title: `Replayed PR #${data.demoPrId}.`,
-        body: 'Pages anchored to scripts/rollback.sh or deploy/helm/values.yaml in payments-api update within a minute. Reload a page to see its badge.',
+        body:
+          typeof res.anchoredPages === 'number'
+            ? `${plural(res.anchoredPages, 'page')} anchored to its files ${res.anchoredPages === 1 ? 'updates' : 'update'} within a minute. Reload a page to see its badge.`
+            : 'Pages anchored to scripts/rollback.sh or deploy/helm/values.yaml in payments-api update within a minute. Reload a page to see its badge.',
       });
     }, 'demo');
 
@@ -229,6 +268,8 @@ const App = () => {
   const selectedSpaces = spaceOptions.filter((o) => form.spaceKeys.includes(o.value));
   const conn = data.connection;
   const connected = Boolean(conn.lastPingAt || conn.lastRecord);
+  // The ping carries only the workspace UUID; the repositories seen name the workspace.
+  const workspaceName = [...new Set((conn.repos || []).map((r) => String(r.repo || '').split('/')[0]).filter(Boolean))].join(', ');
   // Optional from the resolver; without it, step 2 never shows Done.
   const anchoredPages = Number(data.anchoredPages ?? data.stats?.anchoredPages ?? 0) || 0;
   const errorCount = Object.values(errors).filter(Boolean).length;
@@ -254,11 +295,15 @@ const App = () => {
             space's Drift dashboard and use Anchor this space.
           </Text>
         </Step>
-        <Step n={3} title="Try the demo replay" done={false}>
+        <Step n={3} title="Try the demo replay" done={demoDone}>
           <Text>
             Replays seeded PR #{data.demoPrId} from <Code>payments-api</Code>: <Code>scripts/rollback.sh</Code> renamed to <Code>scripts/rollback-v2.sh</Code>,
             and <Code>ROLLBACK_TIMEOUT</Code> renamed to <Code>ROLLBACK_TIMEOUT_SECS</Code>. It runs through the same path as the relay, with no Bitbucket
             needed.
+          </Text>
+          <Text>
+            First publish a page that mentions <Code>scripts/rollback.sh</Code>, click its Doc Drift badge and add the anchor: repository{' '}
+            <Code>payments-api</Code>, path <Code>scripts/rollback.sh</Code>. Then replay. The page turns Possibly stale within a minute.
           </Text>
           <ButtonGroup>
             <LoadingButton isLoading={busy === 'replay'} onClick={replay}>
@@ -272,9 +317,9 @@ const App = () => {
       <Section title="Bitbucket relay">
         <Inline space="space.100" alignBlock="center">
           <Lozenge appearance={connected ? 'success' : 'default'}>{connected ? 'Connected' : 'Not connected'}</Lozenge>
-          {conn.workspaceUuid ? (
+          {workspaceName || conn.workspaceUuid ? (
             <Text>
-              Workspace <Code>{conn.workspaceUuid}</Code>
+              Workspace <Code>{workspaceName || conn.workspaceUuid}</Code>
             </Text>
           ) : null}
         </Inline>
@@ -325,6 +370,15 @@ const App = () => {
         <CodeBlock text={MCP_URL} language="text" shouldWrapLongLines />
         <Heading size="xxsmall" as="h3">Add it to Claude Code</Heading>
         <CodeBlock text={MCP_ADD_COMMAND} language="bash" shouldWrapLongLines />
+        <Heading size="xxsmall" as="h3">Before the first call</Heading>
+        <Text>
+          1. An admin turns on the tools: Atlassian Administration › Apps › Sites › this site › Connected apps › Doc Drift › View app details › Tools ›
+          Expose tools to MCP-compatible apps.
+        </Text>
+        <Text>2. Each person opens a page, clicks the Doc Drift badge once and allows access.</Text>
+        <Text>
+          3. In Claude Code, run <Code>/mcp</Code> and sign in, picking this site.
+        </Text>
         <HelperMessage>Agents read as the signed-in person, so they only see pages that person can view.</HelperMessage>
       </Section>
 
@@ -463,6 +517,7 @@ const App = () => {
           </LoadingButton>
           {saved ? <ValidMessage>Saved</ValidMessage> : null}
         </Inline>
+        <Notice notice={notice} at="save" />
         {errorCount > 0 ? <ErrorMessage>{`${plural(errorCount, 'setting')} ${errorCount === 1 ? 'needs' : 'need'} a fix. Nothing was saved.`}</ErrorMessage> : null}
       </Stack>
 

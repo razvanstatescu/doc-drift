@@ -243,8 +243,9 @@ modules:
       events:
         - avi:forge:installed:app
         - avi:forge:upgraded:app
-    # Jira (optional app): anchored issues. Filter on changelog fieldId only; string methods in list
-    # callbacks fail deploy on complexity. The handler re-checks the fields (RECEIVE_AND_LOG).
+    # Jira (optional app): anchored issues. Filter on changelog fieldId (plus the parent item, which can
+    # arrive with `field` and no `fieldId`); string methods in list callbacks fail deploy on complexity.
+    # The handler re-checks the fields (RECEIVE_AND_LOG).
     - key: dds-jira-updated
       function: jira-event
       events:
@@ -253,7 +254,8 @@ modules:
         ignoreSelf: true
         expression: >-
           event.changelog.items.some(i => ['status', 'resolution', 'fixVersions', 'components',
-          'description', 'summary', 'parent', 'IssueParentAssociation'].includes(i.fieldId))
+          'description', 'summary', 'parent', 'IssueParentAssociation'].includes(i.fieldId) ||
+          i.field == 'IssueParentAssociation')
         onError: RECEIVE_AND_LOG
     - key: dds-jira-deleted
       function: jira-event
@@ -312,6 +314,7 @@ modules:
             statusCode: 401
             contentType: application/json
             body: '{"status":"unauthorized"}'
+    # BEGIN DEV-ONLY (H1): scripts/release/prepare-core-production.sh strips everything up to END.
     # DEVELOPMENT ONLY (finding H1). Driver for headless end-to-end checks; inert unless the encrypted
     # variable DDS_DEV_TOKEN is set (every request without a matching token gets 401 and runs nothing).
     # REMOVE this web trigger, the `dev-driver` function below and src/triggers/dev-driver.ts before any
@@ -338,6 +341,7 @@ modules:
             statusCode: 500
             contentType: application/json
             body: '{"status":"failed"}'
+    # END DEV-ONLY (H1)
   function:
     - key: byline-resolver
       handler: index.bylineHandler
@@ -366,9 +370,11 @@ modules:
     - key: purge
       handler: index.purge
       timeoutSeconds: 120
+    # BEGIN DEV-ONLY (H1)
     # DEVELOPMENT ONLY (H1): remove with the dds-dev web trigger before production.
     - key: dev-driver
       handler: index.devDriver
+    # END DEV-ONLY (H1)
     - key: action-check-freshness
       handler: index.checkPageFreshness
     - key: action-find-docs

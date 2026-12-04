@@ -133,7 +133,7 @@ const App = () => {
 
   const title = dashboardTitle(spaceKey);
   const heading = (
-    <Heading size="large" as="h1">
+    <Heading size="large" as="h2">
       {title}
     </Heading>
   );
@@ -217,6 +217,19 @@ const App = () => {
       <Tile label={COPY.kpiMedian} value={medianText(kpis.medianTimeToVerifyDays)} />
     </Inline>
   );
+
+  // While the bulk-anchor flow is open, render one fixed tree. Saving reloads the dashboard, and the
+  // KPIs change layout (no anchored pages -> some): a different tree would remount the flow and lose
+  // its results.
+  if (anchoring) {
+    return (
+      <Stack space={SPACE.section}>
+        {heading}
+        {unwatched}
+        {anchorFlow}
+      </Stack>
+    );
+  }
 
   if (kpis.total === 0 || kpis.anchored === 0) {
     return (

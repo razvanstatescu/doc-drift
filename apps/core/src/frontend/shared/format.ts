@@ -748,3 +748,16 @@ export function pageSortKeys(
     review: `review:${p.pageId}`,
   };
 }
+
+
+/**
+ * Why a page reads Stale rather than Possibly stale (D27): unreviewed past the escalation days, or 3
+ * or more open changes. "Stale: unreviewed for 22 days." or "Stale: 3 open changes, unreviewed for 2 days."
+ */
+export function staleReason(events: { at?: number | null }[] | null | undefined, now: number = Date.now()): string {
+  const list = events || [];
+  const times = list.map((e) => (typeof e.at === 'number' && Number.isFinite(e.at) ? e.at : null)).filter((t): t is number => t !== null);
+  const days = times.length > 0 ? Math.max(0, Math.floor((now - Math.min(...times)) / 86_400_000)) : null;
+  const unreviewed = days !== null ? `unreviewed for ${plural(days, 'day')}` : 'unreviewed';
+  return list.length >= 3 ? `Stale: ${plural(list.length, 'open change')}, ${unreviewed}.` : `Stale: ${unreviewed}.`;
+}

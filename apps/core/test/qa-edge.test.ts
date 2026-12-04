@@ -35,7 +35,8 @@ describe('QA: page references (tools)', () => {
     expect(parsePageRef({ pageId: 'DDS test: Payments rollback runbook' }, '3080280')).toEqual({ title: 'DDS test: Payments rollback runbook', via: 'title' });
   });
   it('a legacy /display/SPACE/Title URL is read as a title', () => {
-    expect(parsePageRef({ pageUrl: 'https://x.atlassian.net/wiki/display/PLAT/Scale+payment+workers' }, '1')).toEqual({ title: 'Scale payment workers', via: 'title' });
+    // The host is kept so a link to another site never resolves to a same-titled page here.
+    expect(parsePageRef({ pageUrl: 'https://x.atlassian.net/wiki/display/PLAT/Scale+payment+workers' }, '1')).toEqual({ title: 'Scale payment workers', via: 'title', host: 'x.atlassian.net' });
   });
   it('the context page is used only when no page was named at all', () => {
     expect(parsePageRef({}, '3080280')).toEqual({ pageId: '3080280', via: 'context' });
@@ -211,7 +212,8 @@ describe('QA: fix proposals on tricky storage (D29)', () => {
   it('BUG-05 (fixed): a whole-block proposal that keeps the sentence does not duplicate the link text', () => {
     const r = applyBlockEdit(LINKED, { blockId: 'b1', originalText: extractBlocks(LINKED)[0]!.text, proposedText: 'Read the runbook, then run --attempts 3 times.' });
     expect(r.ok && (r.storage.match(/the runbook/g) ?? []).length).toBe(1);
-    expect(r.ok && r.storage).toBe(`<p>Read ${LINK}, then run --attempts 3 times.</p>`);
+    // Word-level edits (review 2026-12-04): the link stays whole and the code and bold formatting stay too.
+    expect(r.ok && r.storage).toBe(`<p>Read ${LINK}, then run <code>--attempts</code> <strong>3 times</strong>.</p>`);
   });
   it('BUG-05 (fixed): a narrow edit next to the link keeps the link and the code formatting', () => {
     const r = applyBlockEdit(LINKED, { blockId: 'b1', originalText: extractBlocks(LINKED)[0]!.text, proposedText: 'Read the runbook then run --attempts twice.' });
@@ -233,7 +235,11 @@ describe('QA: fix proposals on tricky storage (D29)', () => {
   it('BUG-05: page links without a body show the page title; an edit through an emoticon is refused', () => {
     expect(extractBlocks('<p>See <ac:link><ri:page ri:content-title="Rollback &amp; restore" /></ac:link>.</p>')[0]!.text).toBe('See Rollback & restore.');
     const s = '<p>Run <code>--retries</code> <ac:emoticon ac:name="warning" /> twice.</p>';
-    expect(applyBlockEdit(s, { blockId: 'b1', originalText: 'Run --retries twice.', proposedText: 'Run it once.' })).toEqual({ ok: false, error: 'unsupported_span' });
+    // Each changed word is edited in its own text run, so the emoticon stays where it was.
+    const r = applyBlockEdit(s, { blockId: 'b1', originalText: 'Run --retries twice.', proposedText: 'Run it once.' });
+    expect(r.ok && r.storage).toBe('<p>Run <code>it</code> <ac:emoticon ac:name="warning" /> once.</p>');
+    // Inserting words where the emoticon hides could move it within the sentence: refused.
+    expect(applyBlockEdit(s, { blockId: 'b1', originalText: 'Run --retries twice.', proposedText: 'Run --retries at most twice.' })).toEqual({ ok: false, error: 'unsupported_span' });
   });
   it('a status macro inside the range is refused (unsupported_span), not destroyed', () => {
     const status = '<ac:structured-macro ac:name="status"><ac:parameter ac:name="title">BETA</ac:parameter></ac:structured-macro>';

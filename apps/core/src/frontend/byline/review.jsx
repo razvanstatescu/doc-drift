@@ -147,6 +147,7 @@ function EventRow({ event, now, evidence, hideWhy }) {
               </Text>
             ))
           : null}
+        {event.seeded ? <Muted tone="subtlest">{COPY.seededChange}</Muted> : null}
         {hunks || event.url ? (
           <Inline space={SPACE.row} alignBlock="center" shouldWrap>
             {hunks ? (
@@ -313,6 +314,22 @@ function QuickFixSection({ fixes, events, canAccept, busy, onApply }) {
           </Box>
         );
       })}
+    </Section>
+  );
+}
+
+/**
+ * Open rename proposals. Shown in every layout: after Mark verified or Dismiss the page has nothing
+ * to review, but the anchor still names the old path until someone moves it (or keeps it).
+ */
+export function RenamedAnchors({ proposals, canEdit, busy, onAccept, onKeep }) {
+  if (!proposals?.length) return null;
+  return (
+    <Section title={COPY.renamedAnchors}>
+      <Muted>{COPY.renamedAnchorsHelp}</Muted>
+      {proposals.map((p) => (
+        <RenameRow key={p.id} proposal={p} canEdit={canEdit} busy={busy} onAccept={() => onAccept(p)} onKeep={() => onKeep(p)} />
+      ))}
     </Section>
   );
 }
@@ -614,13 +631,7 @@ export function ReviewPanel({
         onProposeFix={onProposeFix}
       />
 
-      {renameProposals?.length ? (
-        <Section title={COPY.renamedAnchors}>
-          {renameProposals.map((p) => (
-            <RenameRow key={p.id} proposal={p} canEdit={caps.editAnchors} busy={busy} onAccept={() => onAcceptRename(p)} onKeep={() => onRejectRename(p)} />
-          ))}
-        </Section>
-      ) : null}
+      <RenamedAnchors proposals={renameProposals} canEdit={caps.editAnchors} busy={busy} onAccept={onAcceptRename} onKeep={onRejectRename} />
 
       <JiraTaskSection pageId={pageId} followUps={followUps} disabled={Boolean(busy)} />
 

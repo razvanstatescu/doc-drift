@@ -87,6 +87,7 @@ export async function pushNotify(pageIds: string[], delayInSeconds: number): Pro
     const batch = pageIds.slice(i, i + 50).map((pageId) => ({
       body: { pageId, ...(hop.notBefore !== undefined && { notBefore: hop.notBefore }) } satisfies NotifyJob,
       ...(hop.delayInSeconds > 0 && { delayInSeconds: hop.delayInSeconds }),
+      concurrency: notifyConcurrency(pageId),
     }));
     await notifyQueue.push(batch);
   }
@@ -94,5 +95,13 @@ export async function pushNotify(pageIds: string[], delayInSeconds: number): Pro
 
 /** One more debounce hop for a job that is not due yet. */
 export async function requeueNotify(job: Required<NotifyJob>, delayInSeconds: number): Promise<void> {
-  await notifyQueue.push({ body: job, delayInSeconds });
+  await notifyQueue.push({ body: job, delayInSeconds, concurrency: notifyConcurrency(job.pageId) });
+}
+
+/**
+ * One notify job per page at a time: two jobs that both read "no comment yet" would post two
+ * identical comments (backend review, 2026-12-04). The notifier dedupes what it already sent.
+ */
+export function notifyConcurrency(pageId: string): { key: string; limit: number } {
+  return { key: `dds-notify-${pageId}`.slice(0, 100), limit: 1 };
 }

@@ -4,7 +4,7 @@
 // Idempotent: event upserts are keyed by the matcher's dedupeKey, and page refresh is a pure recompute.
 import { randomUUID } from 'node:crypto';
 import api from '@forge/api';
-import { detectRevert, indexPages, scoreChange, type PageSource } from '@dds/matcher';
+import { detectRevert, indexPages, normalizePath, scoreChange, type PageSource } from '@dds/matcher';
 import type { BitbucketChangeRecord, ChangeRecord } from '@dds/shared';
 import { repoCandidates } from './anchors';
 import { getPageStorage } from './confluence';
@@ -12,10 +12,12 @@ import {
   bindingsForJiraKey,
   bindingsForRepos,
   ensureSchema,
+  changePathsForPr,
   findPrIdByTitle,
   getChange,
   insertRenameProposal,
   markChangeProcessed,
+  openRenameProposalsForBindings,
   pagesRevertedForRef,
   revertCandidates,
   revertEventsForRef,
@@ -44,7 +46,32 @@ function log(tag: string, obj: unknown): void {
 }
 
 async function candidateBindings(record: ChangeRecord): Promise<StoredBinding[]> {
-  return record.source === 'bitbucket' ? bindingsForRepos(repoCandidates(record)) : bindingsForJiraKey(record.issueKey);
+  if (record.source !== 'bitbucket') return bindingsForJiraKey(record.issueKey);
+  return withRenameAliases(await bindingsForRepos(repoCandidates(record)));
+}
+
+/**
+ * A path anchor whose file was renamed keeps its old path until someone moves it (or keeps it). Until
+ * then the new path counts too, under the same binding ID, so later edits to the renamed file still
+ * flag the page (and a second rename proposes the next step). Events dedupe on binding ID and ref.
+ */
+export async function withRenameAliases(bindings: StoredBinding[]): Promise<StoredBinding[]> {
+  const paths = bindings.filter((b) => b.anchorType === 'path' && b.pattern);
+  if (paths.length === 0) return bindings;
+  const proposals = await openRenameProposalsForBindings(paths.map((b) => b.id));
+  if (proposals.length === 0) return bindings;
+  const byId = new Map(paths.map((b) => [b.id, b]));
+  const seen = new Set(bindings.map((b) => `${b.id}\n${normalizePath(b.pattern ?? '')}`));
+  const aliases: StoredBinding[] = [];
+  for (const p of proposals) {
+    const b = byId.get(p.bindingId);
+    const key = `${p.bindingId}\n${normalizePath(p.to)}`;
+    if (!b || seen.has(key)) continue;
+    seen.add(key);
+    aliases.push({ ...b, pattern: p.to });
+  }
+  if (aliases.length > 0) log('DDS_MATCH_RENAME_ALIASES', { aliases: aliases.map((a) => ({ bindingId: a.id, pattern: a.pattern })) });
+  return [...bindings, ...aliases];
 }
 
 /** Fetches page bodies asApp. Pages the app can't read (restricted, deleted) are left out: paths only, no boosts. */
@@ -52,6 +79,9 @@ async function loadPages(pageIds: string[]): Promise<PageSource[]> {
   const pages: PageSource[] = [];
   for (const pageId of pageIds.slice(0, MAX_PAGES_PER_CHANGE)) {
     const page = await getPageStorage(api.asApp(), pageId);
+    // A rate limit or server error is temporary: throw so the queue retries the job (it is
+    // idempotent). Scoring on paths only would drop the page's evidence for good.
+    if (page.status === 429 || page.status >= 500) throw new Error(`page ${pageId} fetch failed with ${page.status}; retrying`);
     if (page.status >= 300 || page.storage === undefined) {
       log('DDS_MATCH_PAGE_UNREADABLE', { pageId, status: page.status });
       continue;
@@ -93,8 +123,10 @@ export async function processChange(changeRecordId: string): Promise<MatchOutcom
     const events = deletedIssueEvents(record.issueKey, record.changelogId ?? 'deleted', bindings);
     const notify: string[] = [];
     for (const e of events) {
-      const upsert = await upsertEvent({ id: randomUUID(), changeRecordId, source: 'jira', summary: e.reasons[0]!, files: [], ...e });
-      if (upsert !== 'refreshed') notify.push(e.pageId);
+      await upsertEvent({ id: randomUUID(), changeRecordId, source: 'jira', summary: e.reasons[0]!, files: [], ...e });
+      // Always queue: a retried job sees 'refreshed' even when the owner was never told. The notifier
+      // skips what it already sent.
+      notify.push(e.pageId);
     }
     const pages = await refreshAll([...new Set(events.map((e) => e.pageId))], spaceByPage);
     await pushNotify([...new Set(notify)], notifyDelaySeconds);
@@ -124,7 +156,16 @@ export async function processChange(changeRecordId: string): Promise<MatchOutcom
 
   if (probe.kind === 'revert' && record.source === 'bitbucket') {
     const repo = `${record.workspace}/${record.repoSlug}`;
-    const prId = probe.revert.revertedPrId ?? (await findPrIdByTitle(repo, probe.revert.revertedTitle));
+    let prId = probe.revert.revertedPrId ?? (await findPrIdByTitle(repo, probe.revert.revertedTitle));
+    // A title-only revert ("Revert \"Bump deps\"") is matched by title, and titles repeat: close the
+    // PR it names only when the two changed the same files (security review, 2026-12-04).
+    if (probe.revert.revertedPrId === undefined && prId !== undefined) {
+      const original = await changePathsForPr(repo, prId);
+      if (!original || !pathsOverlap(original, changedPaths(record))) {
+        log('DDS_MATCH_REVERT_NO_OVERLAP', { changeRecordId, titleMatchedPrId: prId });
+        prId = undefined;
+      }
+    }
     const revertedRef = prId !== undefined ? `${repo}#${prId}` : undefined;
     const closedPages = revertedRef ? await revertEventsForRef(revertedRef) : [];
     const pages = [];
@@ -202,8 +243,9 @@ async function scoreAndStore(
       dedupeKey: event.dedupeKey,
       matchedTokens: event.matchedIdentifiers,
     });
-    // A redelivery ('refreshed') was already notified; new and reopened events notify the owner.
-    if (upsert !== 'refreshed') notify.add(event.pageId);
+    // Always queue, even on 'refreshed': a retry after a partial failure would otherwise never notify
+    // the owner. The notifier skips lines it already sent (event and change), so redeliveries are quiet.
+    notify.add(event.pageId);
     log('DDS_MATCH_EVENT', {
       pageId: event.pageId,
       anchor: event.matchedAnchor,
@@ -261,10 +303,23 @@ async function storedRevertOf(changeRecordId: string, record: BitbucketChangeRec
   for (const c of candidates) {
     if (c.id === changeRecordId || c.prId === record.prId) continue;
     const info = detectRevert(c.title);
-    if (!info) continue;
-    if (info.revertedPrId !== undefined ? info.revertedPrId === record.prId : info.revertedTitle === record.title) return { id: c.id, prId: c.prId };
+    // Early reverts count only when they name this PR by number and touched the same files. A title
+    // match is not enough: an old `Revert "Bump deps"` must not close a new PR with the same title.
+    if (!info || info.revertedPrId === undefined || info.revertedPrId !== record.prId) continue;
+    if (pathsOverlap(c.paths, changedPaths(record))) return { id: c.id, prId: c.prId };
   }
   return undefined;
+}
+
+/** Every path a change touched, old and new sides, normalised. */
+export function changedPaths(record: BitbucketChangeRecord): string[] {
+  return record.files.flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path])).map(normalizePath);
+}
+
+/** True when two changes touched at least one common path. */
+export function pathsOverlap(a: string[], b: string[]): boolean {
+  const set = new Set(a.map(normalizePath));
+  return b.some((p) => set.has(normalizePath(p)));
 }
 
 /** Readable reason for the closing log line when the probe skips a change. */

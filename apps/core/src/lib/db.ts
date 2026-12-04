@@ -1,6 +1,7 @@
 // Forge SQL schema, migrations and queries (docs/architecture/data-model.md, D16).
 // Rules from spike S7: one statement per call, DATETIME values in UTC, no SET SESSION.
 import { createHash } from 'node:crypto';
+import { kvs } from '@forge/kvs';
 import { migrationRunner, sql } from '@forge/sql';
 import type { AnchorWeight, Binding, ChangeRecord, ChangedFile, StoredPageState } from '@dds/shared';
 import type { NormalizedAnchor } from './anchors';
@@ -194,13 +195,51 @@ export async function applyMigrations(): Promise<unknown> {
   return runner.run();
 }
 
+/** The last migration's name: stored in KVS once applied, so cold starts skip the DDL calls. */
+export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]![0];
+const SCHEMA_KEY = 'dds-schema-version';
+
+/**
+ * On a fresh install the migration consumer and the first resolver can run the same `ALTER TABLE
+ * ADD COLUMN` at once; the loser gets "Duplicate column" while the winner records it. Wait and run
+ * again: the second run finds it recorded.
+ */
+export async function applyMigrationsTolerant(attempts = 4): Promise<unknown> {
+  for (let i = 1; ; i++) {
+    try {
+      return await applyMigrations();
+    } catch (e) {
+      const msg = String((e as Error)?.message ?? e);
+      if (i >= attempts || !/duplicate (column|key)|already exists/i.test(msg)) throw e;
+      await new Promise((r) => setTimeout(r, 750 * i));
+    }
+  }
+}
+
+async function schemaIsCurrent(): Promise<boolean> {
+  try {
+    return (await kvs.get<string>(SCHEMA_KEY)) === SCHEMA_VERSION;
+  } catch {
+    return false;
+  }
+}
+
+async function markSchemaCurrent(): Promise<void> {
+  try {
+    await kvs.set(SCHEMA_KEY, SCHEMA_VERSION);
+  } catch {
+    // Only an optimisation: the next cold start runs the (idempotent) migrations again.
+  }
+}
+
 /** Migration consumer body: retry for up to 60 s (DDL rate limit is 25 per minute). */
 export async function runMigrationsWithRetry(): Promise<void> {
   const deadline = Date.now() + 60_000;
   let lastError: unknown;
   while (Date.now() < deadline) {
     try {
-      const applied = await applyMigrations();
+      const applied = await applyMigrationsTolerant();
+      await markSchemaCurrent();
       console.log(`DDS_MIGRATE ok ${JSON.stringify(applied)}`);
       return;
     } catch (e) {
@@ -218,7 +257,14 @@ let schemaReady: Promise<unknown> | undefined;
  * trigger normally does this; this guard covers a function that runs before that consumer finishes.
  */
 export function ensureSchema(): Promise<unknown> {
-  schemaReady ??= applyMigrations().catch((e) => {
+  // Each migrationRunner.run() spends 2 DDL requests (limit 25 per minute per install), even with
+  // nothing pending. The KVS version check makes the usual cold start free.
+  schemaReady ??= (async () => {
+    if (await schemaIsCurrent()) return 'current';
+    const applied = await applyMigrationsTolerant();
+    await markSchemaCurrent();
+    return applied;
+  })().catch((e) => {
     schemaReady = undefined;
     throw e;
   });
@@ -318,6 +364,17 @@ export async function markChangeProcessed(id: string, outcome: string): Promise<
 }
 
 /** Finds the PR number of an earlier change in the same repo by its title (for reverts without a PR number). */
+/** The changed file paths (new and old) of a PR's stored change record, newest delivery first. */
+export async function changePathsForPr(repo: string, prId: number): Promise<string[] | undefined> {
+  const rows = await query<{ files: unknown }>(
+    'SELECT files FROM change_record WHERE repo = ? AND pr_id = ? ORDER BY received_at DESC LIMIT 1',
+    repo.toLowerCase(),
+    prId,
+  );
+  if (rows.length === 0) return undefined;
+  return parseJson<ChangedFile[]>(rows[0]!.files, []).flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path]));
+}
+
 export async function findPrIdByTitle(repo: string, title: string): Promise<number | undefined> {
   const rows = await query<{ pr_id: number }>(
     'SELECT pr_id FROM change_record WHERE repo = ? AND title = ? AND pr_id IS NOT NULL ORDER BY received_at DESC LIMIT 1',
@@ -419,8 +476,11 @@ export async function resetDismissCount(id: string): Promise<void> {
 }
 
 /** R-7: the paths or globs a binding no longer watches (at most 50). */
+/** Most files one anchor can stop watching; past it, narrow the anchor itself. */
+export const MAX_EXCLUDE_PATHS = 50;
+
 export async function setBindingExclude(id: string, exclude: string[]): Promise<void> {
-  await exec('UPDATE binding SET exclude_paths = ? WHERE id = ?', exclude.length > 0 ? JSON.stringify(exclude.slice(0, 50)) : null, id);
+  await exec('UPDATE binding SET exclude_paths = ? WHERE id = ?', exclude.length > 0 ? JSON.stringify(exclude.slice(0, MAX_EXCLUDE_PATHS)) : null, id);
 }
 
 /** BUG-11: a page moved to another space. Its bindings and state follow it. */
@@ -482,7 +542,7 @@ export async function upsertEvent(e: EventUpsert): Promise<'inserted' | 'refresh
   }
   await exec(
     `UPDATE drift_event SET change_record_id = ?, summary = ?, files = ?, reasons = ?, matched_tokens = ?, score = ?, severity = ?, status = 'open',
-       dismiss_reason = NULL, snoozed_until = NULL, closed_by = NULL, created_at = ?, updated_at = ? WHERE id = ?`,
+       dismiss_reason = NULL, snoozed_until = NULL, closed_by = NULL, follow_up_key = NULL, created_at = ?, updated_at = ? WHERE id = ?`,
     e.changeRecordId, e.summary.slice(0, 512), JSON.stringify(e.files), JSON.stringify(e.reasons), JSON.stringify(e.matchedTokens ?? []), e.score, e.severity, now, now, row.id,
   );
   return 'reopened';
@@ -594,13 +654,13 @@ export async function resolveEvents(pageId: string, eventIds: string[], closedBy
 /** How far back a revert delivered before its change still counts as that change's revert (BUG-13). */
 export const EARLY_REVERT_WINDOW_HOURS = 24;
 
-export async function revertCandidates(repo: string, receivedBeforeChangeId: string, limit = 100): Promise<{ id: string; title: string; prId: number | null }[]> {
+export async function revertCandidates(repo: string, receivedBeforeChangeId: string, limit = 100): Promise<{ id: string; title: string; prId: number | null; paths: string[] }[]> {
   // Only reverts received before this change: a revert that arrives later closes the change itself.
   // Only recent ones: delivery retries reorder within hours. An older "Revert "Bump deps"" must not
   // close a new PR that reuses the title (or, in QA, a reused PR number).
   const hours = EARLY_REVERT_WINDOW_HOURS;
-  const rows = await query<{ id: string; title: string | null; pr_id: number | null }>(
-    `SELECT id, title, pr_id FROM change_record WHERE repo = ? AND title LIKE ?
+  const rows = await query<{ id: string; title: string | null; pr_id: number | null; files: unknown }>(
+    `SELECT id, title, pr_id, files FROM change_record WHERE repo = ? AND title LIKE ?
        AND received_at < (SELECT received_at FROM change_record WHERE id = ?)
        AND received_at >= DATE_SUB((SELECT received_at FROM change_record WHERE id = ?), INTERVAL ${hours} HOUR)
      ORDER BY received_at DESC LIMIT ${Math.min(500, Math.max(1, Math.floor(limit)))}`,
@@ -609,7 +669,14 @@ export async function revertCandidates(repo: string, receivedBeforeChangeId: str
     receivedBeforeChangeId,
     receivedBeforeChangeId,
   );
-  return rows.filter((r) => r.title).map((r) => ({ id: r.id, title: r.title!, prId: r.pr_id === null ? null : Number(r.pr_id) }));
+  return rows
+    .filter((r) => r.title)
+    .map((r) => ({
+      id: r.id,
+      title: r.title!,
+      prId: r.pr_id === null ? null : Number(r.pr_id),
+      paths: parseJson<ChangedFile[]>(r.files, []).flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path])),
+    }));
 }
 
 /** Change records received since `since` (SQL DATETIME) for these repos or Jira keys (R-8, verified context). */
@@ -763,6 +830,8 @@ export interface EventDetailRow extends OpenEventRow {
   issueKey: string | null;
   /** The PR author's Atlassian account ID, when the relay sent one (R-6). */
   changeAuthorAccountId: string | null;
+  /** Where the change came from: `relay`, `demo` (seeded replay) or `dev` (QA driver). */
+  origin: string | null;
 }
 
 /** Open events of a page with the title, author and file statuses of their change record. Newest first. */
@@ -770,8 +839,8 @@ export async function eventDetailsForPage(pageId: string): Promise<EventDetailRo
   const events = await openEventsForPage(pageId);
   const ids = [...new Set(events.map((e) => e.changeRecordId))];
   if (ids.length === 0) return [];
-  const rows = await query<{ id: string; title: string | null; author: string | null; files: unknown; repo: string | null; pr_id: number | null; issue_key: string | null; author_account_id: string | null }>(
-    `SELECT id, title, author, files, repo, pr_id, issue_key, JSON_UNQUOTE(JSON_EXTRACT(record, '$.authorAccountId')) AS author_account_id
+  const rows = await query<{ id: string; title: string | null; author: string | null; files: unknown; repo: string | null; pr_id: number | null; issue_key: string | null; author_account_id: string | null; origin: string | null }>(
+    `SELECT id, title, author, files, repo, pr_id, issue_key, origin, JSON_UNQUOTE(JSON_EXTRACT(record, '$.authorAccountId')) AS author_account_id
      FROM change_record WHERE id IN (${placeholders(ids.length)})`,
     ...ids,
   );
@@ -787,6 +856,7 @@ export async function eventDetailsForPage(pageId: string): Promise<EventDetailRo
       prId: c?.pr_id === null || c?.pr_id === undefined ? null : Number(c.pr_id),
       issueKey: c?.issue_key ?? null,
       changeAuthorAccountId: c?.author_account_id && c.author_account_id !== 'null' ? c.author_account_id : null,
+      origin: c?.origin ?? null,
     };
   });
 }
@@ -933,6 +1003,27 @@ export async function insertRenameProposal(p: Omit<RenameProposalRow, 'status'>)
 export async function openRenameProposals(pageId: string): Promise<RenameProposalRow[]> {
   const rows = await query<RenameRow>(`SELECT ${RENAME_COLS} FROM rename_proposal WHERE page_id = ? AND status = 'open' ORDER BY created_at`, pageId);
   return rows.map(toRename);
+}
+
+/** How many pages have at least one anchor (settings: Get started, step 2). */
+export async function anchoredPageCount(): Promise<number> {
+  const rows = await query<{ n: number | string }>('SELECT COUNT(DISTINCT page_id) AS n FROM binding');
+  return Number(rows[0]?.n ?? 0) || 0;
+}
+
+/** Open rename proposals for these bindings (matching follows a renamed file until someone decides). */
+export async function openRenameProposalsForBindings(bindingIds: string[]): Promise<RenameProposalRow[]> {
+  if (bindingIds.length === 0) return [];
+  const rows = await query<RenameRow>(
+    `SELECT ${RENAME_COLS} FROM rename_proposal WHERE status = 'open' AND binding_id IN (${placeholders(bindingIds.length)}) ORDER BY created_at`,
+    ...bindingIds,
+  );
+  return rows.map(toRename);
+}
+
+/** Other open proposals for the same binding (a rename chain: v1 -> v2, then v2 -> v3). */
+export async function openRenameProposalsForBinding(bindingId: string): Promise<RenameProposalRow[]> {
+  return openRenameProposalsForBindings([bindingId]);
 }
 
 export async function getRenameProposal(id: string): Promise<RenameProposalRow | undefined> {

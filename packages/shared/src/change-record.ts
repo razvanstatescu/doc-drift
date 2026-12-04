@@ -36,6 +36,11 @@ export interface BitbucketChangeRecord {
   filesTruncated?: boolean;
   /** How many files the PR changed in total, when the relay knows (at least `files.length`). */
   totalFiles?: number;
+  /**
+   * True when `hunks` is not the whole diff: the relay dropped or cut some files' sections to stay
+   * under `maxHunksBytes`. Files without a complete section are then checked by their path only.
+   */
+  hunksTruncated?: boolean;
   /** The PR author's Atlassian account ID (Bitbucket `author.account_id`), for an @mention (R-6). */
   authorAccountId?: string;
 }

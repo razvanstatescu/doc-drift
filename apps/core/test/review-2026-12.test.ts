@@ -215,3 +215,23 @@ describe('comments and copy', () => {
     expect(notifyConcurrency('2720129')).toEqual({ key: 'dds-notify-2720129', limit: 1 });
   });
 });
+
+describe('settings and anchors (detection review 2026-12-04)', () => {
+  it('an ignore glob that would ignore every file is refused', async () => {
+    const { parseSettings, ignoresEverything } = await import('../src/lib/ingest-rules');
+    for (const g of ['*', '**', '**/*', '*.*', '**/*.*']) expect(ignoresEverything(g)).toBe(true);
+    for (const g of ['**/*.md', 'docs/**', '**/*.test.*', 'go.sum', 'vendor/**']) expect(ignoresEverything(g)).toBe(false);
+    const r = parseSettings({ ignoreGlobs: '**/*.md\n**' });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.fieldErrors?.ignoreGlobs ?? '').toContain('would ignore every file');
+  });
+
+  it('route-style file paths are exact anchors, not globs', async () => {
+    const { normalizeAnchor } = await import('../src/lib/anchors');
+    for (const pattern of ['app/[id]/page.tsx', 'pages/[...slug].tsx', 'app/(marketing)/page.tsx', 'app/routes/$id.tsx']) {
+      expect(normalizeAnchor({ anchorType: 'path', repo: 'payments-api', pattern, weight: 'normal' })).toMatchObject({ ok: true, value: { anchorType: 'path', pattern } });
+    }
+    expect(normalizeAnchor({ anchorType: 'path', repo: 'payments-api', pattern: 'app/[slug]/**', weight: 'normal' })).toMatchObject({ ok: true, value: { anchorType: 'glob' } });
+    expect(normalizeAnchor({ anchorType: 'path', repo: 'payments-api', pattern: 'src/{a,b}/x.ts', weight: 'normal' })).toMatchObject({ ok: true, value: { anchorType: 'glob' } });
+  });
+});

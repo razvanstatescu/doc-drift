@@ -51,13 +51,19 @@ describe('scoreChange for Jira', () => {
     expect(result).toEqual({ kind: 'scored', events: [], renameProposals: [] });
   });
 
-  it('applies the dismiss dampener', () => {
-    const damped = [binding('d', 'jira', undefined, { jiraKey: 'PAY-142', dismissCount: 2 })];
+  it('never dampens Done or Won\'t Do (review 2026-12-04: not noise)', () => {
+    const damped = [binding('d', 'jira', undefined, { jiraKey: 'PAY-142', dismissCount: 3 })];
     const result = scoreChange(jira([{ field: 'resolution', to: "Won't Do" }]), damped, new Map());
+    expect(result.kind === 'scored' && result.events[0]).toMatchObject({ score: 0.7, dedupeKey: 'd|PAY-142|' });
+  });
+
+  it('applies the dismiss dampener to the softer signals', () => {
+    const damped = [binding('d', 'jira', undefined, { jiraKey: 'PAY-142', dismissCount: 2 })];
+    const result = scoreChange(jira([{ field: 'fixVersions', to: '2026.12' }]), damped, new Map(), { threshold: 0.4 });
     expect(result.kind === 'scored' && result.events[0]).toMatchObject({
-      score: 0.56,
+      score: 0.48,
       dedupeKey: 'd|PAY-142|',
-      reasons: ["PAY-142 resolved as Won't Do", 'Anchor weight lowered to 0.8 after 2 dismissals'],
+      reasons: ['PAY-142 fix versions changed (now 2026.12)', 'Anchor weight lowered to 0.8 after 2 dismissals'],
     });
   });
 });

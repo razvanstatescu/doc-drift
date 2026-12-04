@@ -2,7 +2,7 @@
   "id": "06-comment-typo",
   "label": "no_drift",
   "title": "Fix a comment typo in an anchored script",
-  "notes": "Choice: no alert. The only changed lines are comments, so the file counts at half strength (COSMETIC_FACTOR 0.5): 1.0 x (0.5 + 0.5 x 0.24) x 0.5 = 0.31, below Balanced (0.5) and Strict (0.4). If the edited comment had removed an identifier the page quotes, the 0.3 identifier boost would lift it over the threshold.",
+  "notes": "Choice: no alert. The only changed lines are comments, so the file counts at 0.4 strength (COSMETIC_FACTOR 0.4, D26): 1.0 x (0.5 + 0.5 x 0.24) x 0.4 = 0.25, below Balanced (0.5) and Strict (0.4). If the edited comment had removed an identifier the page quotes, the 0.3 identifier boost would lift it over the threshold.",
   "pages": [
     {
       "pageId": "100101",

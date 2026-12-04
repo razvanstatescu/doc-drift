@@ -16,14 +16,14 @@
     "cosmeticFactor": 0.4
   },
   "totals": {
-    "scenarios": 40,
-    "scenariosPassing": 40,
-    "pageDecisions": 727,
+    "scenarios": 45,
+    "scenariosPassing": 45,
+    "pageDecisions": 824,
     "confusion": {
-      "tp": 30,
+      "tp": 34,
       "fp": 0,
       "fn": 2,
-      "tn": 695
+      "tn": 788
     },
     "precision": 1,
     "recall": 0.94,
@@ -37,7 +37,7 @@
     {
       "normal": 0.5,
       "threshold": 0.4,
-      "tp": 30,
+      "tp": 34,
       "fp": 1,
       "fn": 2,
       "precision": 0.97,
@@ -46,7 +46,7 @@
     {
       "normal": 0.5,
       "threshold": 0.45,
-      "tp": 30,
+      "tp": 34,
       "fp": 0,
       "fn": 2,
       "precision": 1,
@@ -55,43 +55,43 @@
     {
       "normal": 0.5,
       "threshold": 0.5,
-      "tp": 29,
+      "tp": 32,
       "fp": 0,
-      "fn": 3,
+      "fn": 4,
       "precision": 1,
-      "recall": 0.91
+      "recall": 0.89
     },
     {
       "normal": 0.5,
       "threshold": 0.55,
-      "tp": 29,
+      "tp": 31,
       "fp": 0,
-      "fn": 3,
+      "fn": 5,
       "precision": 1,
-      "recall": 0.91
+      "recall": 0.86
     },
     {
       "normal": 0.5,
       "threshold": 0.6,
-      "tp": 25,
+      "tp": 27,
       "fp": 0,
-      "fn": 7,
+      "fn": 9,
       "precision": 1,
-      "recall": 0.78
+      "recall": 0.75
     },
     {
       "normal": 0.5,
       "threshold": 0.65,
       "tp": 21,
       "fp": 0,
-      "fn": 11,
+      "fn": 15,
       "precision": 1,
-      "recall": 0.66
+      "recall": 0.58
     },
     {
       "normal": 0.6,
       "threshold": 0.4,
-      "tp": 30,
+      "tp": 34,
       "fp": 1,
       "fn": 2,
       "precision": 0.97,
@@ -100,7 +100,7 @@
     {
       "normal": 0.6,
       "threshold": 0.45,
-      "tp": 30,
+      "tp": 34,
       "fp": 0,
       "fn": 2,
       "precision": 1,
@@ -109,7 +109,7 @@
     {
       "normal": 0.6,
       "threshold": 0.5,
-      "tp": 30,
+      "tp": 34,
       "fp": 0,
       "fn": 2,
       "precision": 1,
@@ -118,52 +118,52 @@
     {
       "normal": 0.6,
       "threshold": 0.55,
-      "tp": 29,
+      "tp": 32,
       "fp": 0,
-      "fn": 3,
+      "fn": 4,
       "precision": 1,
-      "recall": 0.91
+      "recall": 0.89
     },
     {
       "normal": 0.6,
       "threshold": 0.6,
-      "tp": 29,
+      "tp": 32,
       "fp": 0,
-      "fn": 3,
+      "fn": 4,
       "precision": 1,
-      "recall": 0.91
+      "recall": 0.89
     },
     {
       "normal": 0.6,
       "threshold": 0.65,
-      "tp": 23,
+      "tp": 24,
       "fp": 0,
-      "fn": 9,
+      "fn": 12,
       "precision": 1,
-      "recall": 0.72
+      "recall": 0.67
     },
     {
       "normal": 0.7,
       "threshold": 0.4,
-      "tp": 32,
+      "tp": 36,
       "fp": 23,
       "fn": 0,
-      "precision": 0.58,
+      "precision": 0.61,
       "recall": 1
     },
     {
       "normal": 0.7,
       "threshold": 0.45,
-      "tp": 30,
+      "tp": 34,
       "fp": 8,
       "fn": 2,
-      "precision": 0.79,
+      "precision": 0.81,
       "recall": 0.94
     },
     {
       "normal": 0.7,
       "threshold": 0.5,
-      "tp": 30,
+      "tp": 34,
       "fp": 0,
       "fn": 2,
       "precision": 1,
@@ -172,7 +172,7 @@
     {
       "normal": 0.7,
       "threshold": 0.55,
-      "tp": 30,
+      "tp": 34,
       "fp": 0,
       "fn": 2,
       "precision": 1,
@@ -181,52 +181,52 @@
     {
       "normal": 0.7,
       "threshold": 0.6,
+      "tp": 32,
+      "fp": 0,
+      "fn": 4,
+      "precision": 1,
+      "recall": 0.89
+    },
+    {
+      "normal": 0.7,
+      "threshold": 0.65,
       "tp": 29,
       "fp": 0,
-      "fn": 3,
+      "fn": 7,
       "precision": 1,
-      "recall": 0.91
-    },
-    {
-      "normal": 0.7,
-      "threshold": 0.65,
-      "tp": 27,
-      "fp": 0,
-      "fn": 5,
-      "precision": 1,
-      "recall": 0.84
+      "recall": 0.81
     },
     {
       "normal": 0.8,
       "threshold": 0.4,
-      "tp": 32,
+      "tp": 36,
       "fp": 23,
       "fn": 0,
-      "precision": 0.58,
+      "precision": 0.61,
       "recall": 1
     },
     {
       "normal": 0.8,
       "threshold": 0.45,
-      "tp": 32,
+      "tp": 36,
       "fp": 22,
-      "fn": 0,
-      "precision": 0.59,
-      "recall": 1
-    },
-    {
-      "normal": 0.8,
-      "threshold": 0.5,
-      "tp": 32,
-      "fp": 20,
       "fn": 0,
       "precision": 0.62,
       "recall": 1
     },
     {
       "normal": 0.8,
+      "threshold": 0.5,
+      "tp": 36,
+      "fp": 20,
+      "fn": 0,
+      "precision": 0.64,
+      "recall": 1
+    },
+    {
+      "normal": 0.8,
       "threshold": 0.55,
-      "tp": 30,
+      "tp": 34,
       "fp": 0,
       "fn": 2,
       "precision": 1,
@@ -235,7 +235,7 @@
     {
       "normal": 0.8,
       "threshold": 0.6,
-      "tp": 30,
+      "tp": 34,
       "fp": 0,
       "fn": 2,
       "precision": 1,
@@ -244,52 +244,52 @@
     {
       "normal": 0.8,
       "threshold": 0.65,
-      "tp": 27,
+      "tp": 29,
       "fp": 0,
-      "fn": 5,
+      "fn": 7,
       "precision": 1,
-      "recall": 0.84
+      "recall": 0.81
     },
     {
       "normal": 0.9,
       "threshold": 0.4,
-      "tp": 32,
+      "tp": 36,
       "fp": 23,
       "fn": 0,
-      "precision": 0.58,
+      "precision": 0.61,
       "recall": 1
     },
     {
       "normal": 0.9,
       "threshold": 0.45,
-      "tp": 32,
+      "tp": 36,
       "fp": 22,
-      "fn": 0,
-      "precision": 0.59,
-      "recall": 1
-    },
-    {
-      "normal": 0.9,
-      "threshold": 0.5,
-      "tp": 32,
-      "fp": 22,
-      "fn": 0,
-      "precision": 0.59,
-      "recall": 1
-    },
-    {
-      "normal": 0.9,
-      "threshold": 0.55,
-      "tp": 32,
-      "fp": 20,
       "fn": 0,
       "precision": 0.62,
       "recall": 1
     },
     {
       "normal": 0.9,
+      "threshold": 0.5,
+      "tp": 36,
+      "fp": 22,
+      "fn": 0,
+      "precision": 0.62,
+      "recall": 1
+    },
+    {
+      "normal": 0.9,
+      "threshold": 0.55,
+      "tp": 36,
+      "fp": 20,
+      "fn": 0,
+      "precision": 0.64,
+      "recall": 1
+    },
+    {
+      "normal": 0.9,
       "threshold": 0.6,
-      "tp": 30,
+      "tp": 34,
       "fp": 0,
       "fn": 2,
       "precision": 1,
@@ -298,65 +298,65 @@
     {
       "normal": 0.9,
       "threshold": 0.65,
-      "tp": 27,
+      "tp": 29,
       "fp": 0,
-      "fn": 5,
+      "fn": 7,
       "precision": 1,
-      "recall": 0.84
+      "recall": 0.81
     },
     {
       "normal": 1,
       "threshold": 0.4,
-      "tp": 32,
+      "tp": 36,
       "fp": 27,
       "fn": 0,
-      "precision": 0.54,
+      "precision": 0.57,
       "recall": 1
     },
     {
       "normal": 1,
       "threshold": 0.45,
-      "tp": 32,
+      "tp": 36,
       "fp": 22,
       "fn": 0,
-      "precision": 0.59,
+      "precision": 0.62,
       "recall": 1
     },
     {
       "normal": 1,
       "threshold": 0.5,
-      "tp": 32,
+      "tp": 36,
       "fp": 22,
       "fn": 0,
-      "precision": 0.59,
+      "precision": 0.62,
       "recall": 1
     },
     {
       "normal": 1,
       "threshold": 0.55,
-      "tp": 32,
+      "tp": 36,
       "fp": 22,
       "fn": 0,
-      "precision": 0.59,
+      "precision": 0.62,
       "recall": 1
     },
     {
       "normal": 1,
       "threshold": 0.6,
-      "tp": 32,
+      "tp": 36,
       "fp": 21,
       "fn": 0,
-      "precision": 0.6,
+      "precision": 0.63,
       "recall": 1
     },
     {
       "normal": 1,
       "threshold": 0.65,
-      "tp": 28,
+      "tp": 31,
       "fp": 8,
-      "fn": 4,
-      "precision": 0.78,
-      "recall": 0.88
+      "fn": 5,
+      "precision": 0.79,
+      "recall": 0.86
     }
   ],
   "bySource": [
@@ -398,15 +398,15 @@
     },
     {
       "source": "edge",
-      "scenarios": 18,
+      "scenarios": 23,
       "confusion": {
-        "tp": 11,
+        "tp": 15,
         "fp": 0,
         "fn": 2,
-        "tn": 397
+        "tn": 490
       },
       "precision": 1,
-      "recall": 0.85
+      "recall": 0.88
     }
   ],
   "scenarios": [
@@ -1753,6 +1753,173 @@
           "expected": false,
           "actual": false,
           "rawScore": 0.4
+        }
+      ]
+    },
+    {
+      "id": "edge-29-env-var-renamed-via-process-env",
+      "source": "edge",
+      "label": "drift",
+      "title": "Rename LOG_LEVEL to PAYMENTS_LOG_LEVEL (read through process.env)",
+      "pass": true,
+      "failures": [],
+      "confusion": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0,
+        "tn": 22
+      },
+      "pages": [
+        {
+          "step": 1,
+          "pageId": "payments-api-service-overview",
+          "expected": true,
+          "actual": true,
+          "score": 0.56,
+          "rawScore": 0.56,
+          "severity": "medium",
+          "reasons": [
+            "src/config.ts changed: 1 line added, 1 removed",
+            "Page mentions LOG_LEVEL, removed in PR #600"
+          ]
+        },
+        {
+          "step": 1,
+          "pageId": "payments-local-development-setup",
+          "expected": true,
+          "actual": true,
+          "score": 0.73,
+          "rawScore": 0.73,
+          "severity": "medium",
+          "reasons": [
+            "src/config.ts changed: 1 line added, 1 removed",
+            "Page mentions LOG_LEVEL, removed in PR #600"
+          ]
+        },
+        {
+          "step": 1,
+          "pageId": "payments-codebase-tour",
+          "expected": false,
+          "actual": false,
+          "rawScore": 0.26
+        }
+      ]
+    },
+    {
+      "id": "edge-30-glob-directory-removed",
+      "source": "edge",
+      "label": "drift",
+      "title": "Remove the legacy billing service",
+      "pass": true,
+      "failures": [],
+      "confusion": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "tn": 0
+      },
+      "pages": [
+        {
+          "step": 1,
+          "pageId": "legacy-billing",
+          "expected": true,
+          "actual": true,
+          "score": 0.7,
+          "rawScore": 0.7,
+          "severity": "high",
+          "reasons": [
+            "services/legacy-billing/src/f0.ts removed",
+            "11 more anchored files changed",
+            "All 12 files this change touched under services/legacy-billing/** were removed or moved out of it"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "edge-31-comment-reword-on-call",
+      "source": "edge",
+      "label": "no_drift",
+      "title": "Reword a comment in rollback.sh",
+      "pass": true,
+      "failures": [],
+      "confusion": {
+        "tp": 0,
+        "fp": 0,
+        "fn": 0,
+        "tn": 24
+      },
+      "pages": [
+        {
+          "step": 1,
+          "pageId": "payments-rollback-runbook",
+          "expected": false,
+          "actual": false,
+          "rawScore": 0.25
+        }
+      ]
+    },
+    {
+      "id": "edge-32-failover-steps-reordered",
+      "source": "edge",
+      "label": "drift",
+      "title": "Restart the API before the failover",
+      "pass": true,
+      "failures": [],
+      "confusion": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "tn": 23
+      },
+      "pages": [
+        {
+          "step": 1,
+          "pageId": "fail-over-the-payments-database",
+          "expected": true,
+          "actual": true,
+          "score": 0.62,
+          "rawScore": 0.62,
+          "severity": "high",
+          "reasons": [
+            "scripts/failover-db.sh changed: 1 line added, 1 removed"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "edge-33-format-pr-diff-cut",
+      "source": "edge",
+      "label": "no_drift",
+      "title": "chore: run prettier over src",
+      "pass": true,
+      "failures": [],
+      "confusion": {
+        "tp": 0,
+        "fp": 0,
+        "fn": 0,
+        "tn": 24
+      },
+      "pages": [
+        {
+          "step": 1,
+          "pageId": "payments-api-service-overview",
+          "expected": false,
+          "actual": false,
+          "rawScore": 0.16
+        },
+        {
+          "step": 1,
+          "pageId": "payments-codebase-tour",
+          "expected": false,
+          "actual": false,
+          "rawScore": 0.16
+        },
+        {
+          "step": 1,
+          "pageId": "charges-api-guide",
+          "expected": false,
+          "actual": false,
+          "rawScore": 0.38
         }
       ]
     },

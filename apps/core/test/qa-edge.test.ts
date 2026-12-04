@@ -110,9 +110,9 @@ describe('QA: anchor input (binding modal)', () => {
   it('an unknown weight is refused; no weight is normal', () => {
     expect(normalizeAnchor({ repo: 'payments-api', pattern: 'a.sh', weight: 'High' })).toEqual({ ok: false, error: 'Weight must be Critical or Normal.' });
   });
-  it('a glob with an unclosed bracket is accepted as an anchor (only settings validate globs)', () => {
-    // Observation: anchors do not run validateGlob; picomatch then reads "[a" literally. Harmless but inconsistent.
-    expect(normalizeAnchor({ repo: 'payments-api', pattern: 'src/[a' })).toMatchObject({ ok: true, value: { anchorType: 'glob' } });
+  it('a pattern with a bracket but no * or ? is an exact path (review 2026-12-04: route files like app/[id]/page.tsx)', () => {
+    // Was an observation: "[a" made a glob that picomatch then read literally. Now it is simply a path.
+    expect(normalizeAnchor({ repo: 'payments-api', pattern: 'src/[a' })).toMatchObject({ ok: true, value: { anchorType: 'path' } });
   });
 });
 

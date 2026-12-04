@@ -1,8 +1,8 @@
 import type { BitbucketChangeRecord, Binding, ChangeRecord, ChangedFile, JiraChangeRecord } from '@dds/shared';
-import { COSMETIC_FACTOR, IDENTIFIER_BOOST, SNIPPET_BOOST, resolveConfig, type MatcherConfig } from './config.js';
+import { ANCHOR_WEIGHTS, COSMETIC_FACTOR, IDENTIFIER_BOOST, JIRA_SCORES, MATCH_STRENGTH, SNIPPET_BOOST, resolveConfig, type MatcherConfig } from './config.js';
 import { isCosmeticOnly } from './cosmetic.js';
 import { parseUnifiedDiff, type FileDiff } from './diff.js';
-import { removedIdentifiers, type RemovedIdentifiers } from './identifiers.js';
+import { isProseShaped, removedIdentifiers, type RemovedIdentifiers } from './identifiers.js';
 import { jiraSignals } from './jira.js';
 import type { PageIndex } from './page-index.js';
 import { GlobCache, ignoreMatcher, normalizePath, pathMatchStrength, repoMatches } from './paths.js';
@@ -42,11 +42,19 @@ function anchorLabel(binding: Binding): string {
   return `${shortRepo(binding.repo)}: ${binding.pattern ?? ''}`;
 }
 
-/** Magnitude: 1 for removed or renamed files, else log-scaled line churn capped at 1. */
+/**
+ * Magnitude: 1 for removed or renamed files, else log-scaled line churn capped at 1. A modified file
+ * with no line counts (a binary: a diagram, a PDF) counts as fully changed: the diffstat can't say how
+ * much it moved, and a page anchored to it should hear about it.
+ */
 function magnitude(file: ChangedFile): number {
   if (file.status === 'removed' || file.status === 'renamed') return 1;
+  if (file.status === 'modified' && file.linesAdded + file.linesRemoved === 0) return 1;
   return Math.min(1, Math.log10(1 + file.linesAdded + file.linesRemoved) / 2);
 }
+
+/** Minimum files a glob must lose (removed or renamed out of it) to count as its own removal. */
+const GLOB_GONE_MIN_FILES = 3;
 
 /** Scores every file against one binding and keeps the strongest (scores take the max, never a sum). */
 function matchFiles(
@@ -55,8 +63,11 @@ function matchFiles(
   diffs: ReadonlyMap<string, FileDiff>,
   globs: GlobCache,
   config: MatcherConfig,
-): { best: FileMatch; matched: ChangedFile[] } | undefined {
+  assumeCosmetic: (file: ChangedFile) => boolean = () => false,
+): { best: FileMatch; matched: ChangedFile[]; globGone: boolean } | undefined {
   const weight = effectiveWeight(binding, config.anchorWeights);
+  // The dismiss dampener never hides a removed or renamed anchored file: that is not noise (review 2026-12-04).
+  const baseWeight = binding.weight === 'critical' ? (config.anchorWeights ?? ANCHOR_WEIGHTS).critical : (config.anchorWeights ?? ANCHOR_WEIGHTS).normal;
   let best: FileMatch | undefined;
   const matched: ChangedFile[] = [];
   for (const file of files) {
@@ -64,17 +75,29 @@ function matchFiles(
     if (strength === 0) continue;
     matched.push(file);
     const diff = diffs.get(file.path);
-    const cosmetic = file.status === 'modified' && diff !== undefined && isCosmeticOnly(diff);
-    const term = weight * strength * (0.5 + 0.5 * magnitude(file)) * (cosmetic ? COSMETIC_FACTOR : 1);
+    const cosmetic = file.status === 'modified' && ((diff !== undefined && isCosmeticOnly(diff)) || assumeCosmetic(file));
+    const gone = binding.anchorType === 'path' && (file.status === 'removed' || file.status === 'renamed');
+    const term = (gone ? Math.max(weight, baseWeight) : weight) * strength * (0.5 + 0.5 * magnitude(file)) * (cosmetic ? COSMETIC_FACTOR : 1);
     if (!best || term > best.term) best = { file, term, cosmetic };
   }
-  return best && { best, matched };
+  if (!best) return undefined;
+  // A glob whose matched files all left it (removed, or renamed to a path the glob does not match)
+  // lost what it watched: score it like an exact anchor's removal. One or two files under a broad glob
+  // keep the glob strength.
+  let globGone = false;
+  if (binding.anchorType === 'glob' && binding.pattern && matched.length >= GLOB_GONE_MIN_FILES) {
+    const isMatch = globs.get(binding.pattern);
+    globGone = matched.every((f) => f.status === 'removed' || (f.status === 'renamed' && !isMatch(normalizePath(f.path))));
+    if (globGone) best = { ...best, term: Math.max(best.term, Math.max(weight, baseWeight) * MATCH_STRENGTH.exact) };
+  }
+  return { best, matched, globGone };
 }
 
 function pageEvidence(page: PageIndex | undefined, evidence: ChangeEvidence, config: MatcherConfig): { identifiers: string[]; snippetLines: number } {
   if (!page) return { identifiers: [], snippetLines: 0 };
   const identifiers = [
-    ...[...evidence.identifiers.codeShaped].filter((t) => page.tokens.has(t)),
+    // Prose-shaped tokens (on-call, IMPORTANT, PagerDuty) count only when the page has them in code.
+    ...[...evidence.identifiers.codeShaped].filter((t) => (isProseShaped(t) ? page.codeTokens.has(t) : page.tokens.has(t))),
     ...(config.plainWordIdentifiers ? [...evidence.identifiers.plain].filter((t) => page.codeTokens.has(t)) : []),
   ];
   const snippetLines = [...evidence.lineHashes].filter((h) => page.codeLineHashes.has(h)).length;
@@ -98,7 +121,11 @@ function scoreBitbucket(
     return { kind: 'skipped', reason: 'non_default_branch' };
   }
   const isIgnored = ignoreMatcher(config.ignoreGlobs);
-  const files = change.files.filter((f) => !filePaths(f).every(isIgnored));
+  // An exactly anchored file is never dropped by an ignore glob: someone asked for it by name.
+  const exact = new Set(
+    bindings.filter((b) => b.anchorType === 'path' && b.pattern && repoMatches(b.repo, change)).map((b) => normalizePath(b.pattern!)),
+  );
+  const files = change.files.filter((f) => !filePaths(f).every(isIgnored) || filePaths(f).some((p) => exact.has(normalizePath(p))));
   if (files.length === 0) return { kind: 'skipped', reason: 'no_relevant_files' };
 
   const revert = config.scoreReverts ? undefined : detectRevert(change.title);
@@ -117,6 +144,16 @@ function scoreBitbucket(
   };
   const ref = `${change.workspace}/${change.repoSlug}#${change.prId}`;
   const globs = new GlobCache();
+  // The relay cut the diff (budget or a very large PR). When every diff that did arrive is formatting
+  // only (a formatter run), the files whose diff was cut are most likely formatting too: don't let
+  // them alone alert. With any real change among the complete diffs, a cut file counts in full.
+  const complete = diffs.filter((d) => d.complete);
+  const formatterRun = change.hunksTruncated === true && complete.length >= 3 && complete.every((d) => isCosmeticOnly(d));
+  const assumeCosmetic = (file: ChangedFile) => {
+    if (!formatterRun) return false;
+    const d = diffByPath.get(file.path);
+    return d === undefined || !d.complete;
+  };
   const events: DriftEvent[] = [];
   const renameProposals: RenameProposal[] = [];
 
@@ -125,7 +162,7 @@ function scoreBitbucket(
     const rename = renameProposalFor(binding, files);
     if (rename) renameProposals.push(rename);
 
-    const match = matchFiles(binding, files, diffByPath, globs, config);
+    const match = matchFiles(binding, files, diffByPath, globs, config, assumeCosmetic);
     if (!match) continue;
     const { identifiers, snippetLines } = pageEvidence(pages.get(binding.pageId), evidence, config);
     const score = roundScore(
@@ -142,9 +179,12 @@ function scoreBitbucket(
     if (snippetLines > 0) reasons.push(reason.snippetReason(snippetLines, evidence.label));
     if (binding.dismissCount) reasons.push(reason.dampenerReason(binding.dismissCount, effectiveWeight(binding, config.anchorWeights)));
     if (change.filesTruncated) reasons.push(reason.truncatedReason(change.totalFiles, change.files.length));
+    if (change.hunksTruncated && match.matched.some((f) => !diffByPath.get(f.path)?.complete)) reasons.push(reason.diffCutReason());
+    if (match.globGone) reasons.push(reason.globGoneReason(match.matched.length, binding.pattern ?? ''));
 
-    // Only an exact path anchor's file can be "gone": a glob such as src/** outlives any one file in it (D26).
-    const fileGone = binding.anchorType === 'path' && match.matched.some((f) => f.status === 'removed' || f.status === 'renamed');
+    // An exact path anchor's file can be "gone"; a glob only when every file it matched left it (above):
+    // a glob such as src/** outlives any one file in it (D26).
+    const fileGone = (binding.anchorType === 'path' && match.matched.some((f) => f.status === 'removed' || f.status === 'renamed')) || match.globGone;
     events.push({
       pageId: binding.pageId,
       bindingId: binding.id,
@@ -184,7 +224,9 @@ function scoreJira(change: JiraChangeRecord, bindings: readonly Binding[], confi
   const events: DriftEvent[] = [];
   for (const binding of bindings) {
     if (!strongest || binding.anchorType !== 'jira' || binding.jiraKey !== change.issueKey) continue;
-    const score = roundScore(strongest.score * jiraDampener(binding));
+    // Done or Won't Do is never noise: the dismiss dampener applies only to the softer signals.
+    const dampener = strongest.score >= JIRA_SCORES.doneOrWontDo ? 1 : jiraDampener(binding);
+    const score = roundScore(strongest.score * dampener);
     if (score < config.threshold) continue;
     const reasons = [...new Set(signals.map((s) => s.reason))];
     if (binding.dismissCount) reasons.push(reason.dampenerReason(binding.dismissCount, jiraDampener(binding)));

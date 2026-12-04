@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 // Pure rules for the ingest path and matcher configuration. No Forge imports, unit-tested.
-import { DEFAULT_IGNORE_GLOBS, SENSITIVITY_THRESHOLDS, validateGlob, type MatcherConfig, type Sensitivity } from '@dds/matcher';
+import { DEFAULT_IGNORE_GLOBS, ignoreMatcher, SENSITIVITY_THRESHOLDS, validateGlob, type MatcherConfig, type Sensitivity } from '@dds/matcher';
 import {
   isPingBody,
   parseChangeRecord,
@@ -177,6 +177,20 @@ export function normalizeSettings(stored: unknown): AppSettings {
  * `error` as a one-line summary). Fields the form leaves out keep `current` (or the defaults), so an
  * older form or a partial update still saves. Legacy `notifyDelaySeconds` maps to minutes.
  */
+/** Paths of many shapes: a glob that ignores all of them would ignore every file of a repo. */
+const PROBE_PATHS = ['src/index.ts', 'scripts/rollback.sh', 'deploy/helm/values.yaml', 'Dockerfile', 'README', 'a/b/c/d/main.go', '.github/workflows/ci.yml', 'Makefile'];
+export const CATCH_ALL_GLOB = 'would ignore every file, so nothing would ever flag';
+
+/**
+ * True when one ignore glob would silence detection: it matches every probe file with an extension
+ * (ordinary code and config), as `*`, `**`, `**\/*` and `*.*` do. A dotless Dockerfile left watched
+ * doesn't make such a glob useful.
+ */
+export function ignoresEverything(glob: string): boolean {
+  const isIgnored = ignoreMatcher([glob]);
+  return PROBE_PATHS.filter((p) => /\.[^/]+$/.test(p.split('/').at(-1) ?? '')).every((p) => isIgnored(p));
+}
+
 export function parseSettings(input: unknown, current: Partial<AppSettings> = {}): ParsedSettings {
   const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const base = normalizeSettings({ ...DEFAULT_SETTINGS, ...current });
@@ -191,7 +205,7 @@ export function parseSettings(input: unknown, current: Partial<AppSettings> = {}
   if (raw.ignoreGlobs !== undefined) {
     const globs = lines(typeof raw.ignoreGlobs === 'string' ? raw.ignoreGlobs.split('\n') : raw.ignoreGlobs);
     const bad = globs.flatMap((g) => {
-      const why = validateGlob(g);
+      const why = validateGlob(g) ?? (ignoresEverything(g) ? CATCH_ALL_GLOB : null);
       return why ? [`${g.length > 40 ? `${g.slice(0, 40)}…` : g} ${why}`] : [];
     });
     if (globs.length > MAX_IGNORE_GLOBS) errors.ignoreGlobs = `Use at most ${MAX_IGNORE_GLOBS} ignore globs. You have ${globs.length}.`;

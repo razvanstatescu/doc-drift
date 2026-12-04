@@ -133,7 +133,8 @@ export function parseSpaceKey(v: unknown): string | null {
 // ---------------------------------------------------------------------------
 export type PathMatch = 'exact' | 'glob' | 'folder' | 'repo';
 
-const GLOB_CHARS = /[*?[\]{}]/;
+/** Only `*`, `?` and brace lists make a glob: `app/[id]/page.tsx` is a file (Next.js), like in anchors.ts. */
+const GLOB_CHARS = /[*?]|\{[^{}]*,[^{}]*\}/;
 
 /**
  * How a binding matches a path the caller asked about. The query may be a file (`src/a.ts`), a folder

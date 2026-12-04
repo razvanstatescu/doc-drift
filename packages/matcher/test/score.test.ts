@@ -191,9 +191,15 @@ describe('scoreChange: skips, reverts and renames', () => {
     expect(scoreChange(c, [anchor], NO_PAGES)).toEqual({ kind: 'revert', revert: { revertedTitle: 'Raise worker max to 12', revertedPrId: 490 } });
   });
 
-  it('proposes an anchor rename even when the event is below the threshold', () => {
+  it('a rename still flags after many dismissals: the dampener never hides a renamed anchored file', () => {
     const renamed = { status: 'renamed', path: 'scripts/rollback-v2.sh', oldPath: 'scripts/rollback.sh', linesAdded: 0, linesRemoved: 0 } as const;
     const result = scoreChange(change([renamed]), [{ ...anchor, dismissCount: 9 }], NO_PAGES);
+    expect(result.kind === 'scored' && result.events.map((e) => [e.score, e.severity])).toEqual([[0.7, 'high']]);
+  });
+
+  it('proposes an anchor rename even when the event is below the threshold', () => {
+    const renamed = { status: 'renamed', path: 'scripts/rollback-v2.sh', oldPath: 'scripts/rollback.sh', linesAdded: 0, linesRemoved: 0 } as const;
+    const result = scoreChange(change([renamed]), [{ ...anchor, weight: 'normal' }], NO_PAGES, { threshold: 0.9 });
     expect(result).toEqual({
       kind: 'scored',
       events: [],

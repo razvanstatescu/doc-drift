@@ -157,9 +157,11 @@ describe('QA: scoring edge cases', () => {
     const r = scoreChange(change([modified('src/a.ts', 50, 50)]), [binding('g', 'glob', 'lib/**', { weight: 'critical' })], new Map());
     expect(r).toEqual({ kind: 'scored', events: [], renameProposals: [] });
   });
-  it('binary file (0/0 lines) on a critical anchor flags at exactly the threshold', () => {
+  it('binary file (0/0 lines) counts as fully changed (review 2026-12-04): critical 1.0, normal flags too', () => {
     const r = scoreChange(change([modified('assets/logo.png', 0, 0)]), [binding('c', 'path', 'assets/logo.png', { weight: 'critical' })], new Map());
-    expect(r.kind === 'scored' && r.events[0]?.score).toBe(0.5);
+    expect(r.kind === 'scored' && r.events[0]?.score).toBe(1);
+    const n = scoreChange(change([modified('docs/arch.drawio.png', 0, 0)]), [binding('n', 'path', 'docs/arch.drawio.png')], new Map());
+    expect(n.kind === 'scored' && n.events[0]?.score).toBe(0.7);
   });
   it('400 files: only the anchored file counts, the others add a "more files" reason only when matched', () => {
     const files: ChangedFile[] = Array.from({ length: 400 }, (_, i) => modified(`gen/file-${i}.ts`, 1, 1));

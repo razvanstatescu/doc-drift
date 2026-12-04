@@ -44,6 +44,11 @@ export function tokenize(text: string): string[] {
   for (const [raw] of text.matchAll(TOKEN)) {
     const token = raw.replace(/[.-]+$/, '');
     if (token.length >= 4) out.push(token);
+    // Dotted access (`process.env.ROLLBACK_TIMEOUT`, `settings.MAX_RETRIES`, `self.max_retries`): the
+    // page usually names the last part alone, so each part counts too, on both the diff and page side.
+    if (token.includes('.')) {
+      for (const part of token.split('.')) if (part.length >= 4 && /^[A-Za-z_]/.test(part)) out.push(part.replace(/-+$/, ''));
+    }
   }
   for (const [flag] of text.matchAll(FLAG)) if (flag.length >= 5) out.push(flag);
   for (const [raw] of text.matchAll(ROUTE)) {
@@ -59,6 +64,16 @@ export function tokenize(text: string): string[] {
  */
 export function isCodeShaped(token: string): boolean {
   return /[_\d./-]/.test(token) || /[a-z][A-Z]/.test(token) || /^[A-Z]{4,}$/.test(token);
+}
+
+/**
+ * Code-shaped by the rules above, but just as likely prose: hyphenated words (`on-call`, `read-only`),
+ * all-caps words without `_` or digits (`IMPORTANT`, `WARNING`) and CamelCase words (`PagerDuty`,
+ * `TypeScript`). A page that uses them in prose says nothing about code, so they count as evidence
+ * only when the page has them in code (review 2026-12-04: comment rewordings flagged runbooks).
+ */
+export function isProseShaped(token: string): boolean {
+  return /^[a-z]+(?:-[a-z]+)+$/.test(token) || /^[A-Z]{4,}$/.test(token) || /^[A-Z][a-z]+(?:[A-Z][a-z]+)+$/.test(token);
 }
 
 /** Plain lowercase words (`timeout`, `wait`) are matched only against the page's code. */

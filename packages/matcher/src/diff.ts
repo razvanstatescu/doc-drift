@@ -5,7 +5,12 @@ export interface FileDiff {
   oldPath?: string;
   removed: string[];
   added: string[];
-  /** False when the diff was cut off inside this file's last hunk (the relay trims at 150 KB). */
+  /**
+   * The same lines, as runs of consecutive `-`/`+` lines between context lines, in order. A moved line
+   * shows up as a removal in one run and an addition in another, which the flat lists can't show.
+   */
+  groups?: { removed: string[]; added: string[] }[];
+  /** False when the diff was cut off inside one of this file's hunks (the relay trims to its budget). */
   complete: boolean;
 }
 
@@ -62,10 +67,19 @@ export function parseUnifiedDiff(diff: string): FileDiff[] {
   let oldLeft = 0;
   let newLeft = 0;
 
+  let group: { removed: string[]; added: string[] } | undefined;
   const start = (path: string, oldPath?: string): FileDiff => {
-    const file: FileDiff = { path, ...(oldPath !== undefined && oldPath !== path && { oldPath }), removed: [], added: [], complete: true };
+    const file: FileDiff = { path, ...(oldPath !== undefined && oldPath !== path && { oldPath }), removed: [], added: [], groups: [], complete: true };
     files.push(file);
+    group = undefined;
     return file;
+  };
+  const inGroup = (f: FileDiff) => {
+    if (!group) {
+      group = { removed: [], added: [] };
+      (f.groups ??= []).push(group);
+    }
+    return group;
   };
 
   for (const line of diff.split(/\r?\n/)) {
@@ -73,24 +87,30 @@ export function parseUnifiedDiff(diff: string): FileDiff[] {
       const marker = line[0];
       if (marker === '-') {
         current.removed.push(line.slice(1));
+        inGroup(current).removed.push(line.slice(1));
         oldLeft--;
         continue;
       }
       if (marker === '+') {
         current.added.push(line.slice(1));
+        inGroup(current).added.push(line.slice(1));
         newLeft--;
         continue;
       }
       if (marker === ' ' || line === '') {
+        group = undefined;
         oldLeft--;
         newLeft--;
         continue;
       }
       if (marker === '\\') continue;
-      // Anything else ends the hunk early; fall through and read it as a header.
+      // Anything else ends the hunk early (the diff was cut inside this file): fall through and read it
+      // as a header. The file's lines are then not the whole change.
+      current.complete = false;
       oldLeft = 0;
       newLeft = 0;
     }
+    group = undefined;
 
     const quoted = line.includes('"') ? GIT_HEADER_QUOTED.exec(line) : null;
     const git = quoted ? null : GIT_HEADER.exec(line);

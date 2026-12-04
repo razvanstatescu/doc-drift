@@ -53,6 +53,14 @@ export function validateGlob(glob: string): string | null {
   return null;
 }
 
+/**
+ * Brackets in an anchor glob are literal: `app/[slug]/**` watches the Next.js route folder `[slug]`, not
+ * a character class (`s`, `l`, `u` or `g`). Already escaped brackets stay escaped.
+ */
+export function literalBrackets(pattern: string): string {
+  return pattern.replace(/(?<!\\)([[\]])/g, '\\$1');
+}
+
 /** Caches compiled anchor globs for the duration of one scoring run. */
 export class GlobCache {
   private readonly cache = new Map<string, Matcher>();
@@ -60,7 +68,7 @@ export class GlobCache {
   get(pattern: string): Matcher {
     let m = this.cache.get(pattern);
     if (!m) {
-      const isMatch = picomatch(normalizePath(pattern), { dot: true });
+      const isMatch = picomatch(literalBrackets(normalizePath(pattern)), { dot: true });
       // Wrap: picomatch's second parameter is `returnObject`, so never pass it through callbacks like `some`.
       m = (path) => isMatch(path);
       this.cache.set(pattern, m);
@@ -108,13 +116,15 @@ export function pathMatchStrength(binding: Binding, file: ChangedFile, globs: Gl
 
 /**
  * True when every path of the file is on the binding's exclude list (R-7, "stop watching this path for
- * this page"). An exclude entry is an exact path or a glob.
+ * this page"). An exclude entry is an exact path, or a glob when it holds `*` or `?`. Stop watching
+ * stores real file paths, and `app/[slug]/page.tsx` is a file (Next.js), not a character class that
+ * would also exclude `app/s/page.tsx`.
  */
 export function isExcluded(binding: Pick<Binding, 'exclude'>, paths: string[], globs: GlobCache): boolean {
   const ex = binding.exclude;
   if (!ex || ex.length === 0 || paths.length === 0) return false;
   return paths.every((p) => ex.some((e) => {
     const n = normalizePath(e);
-    return n === p || (/[*?[\]{}]/.test(n) && globs.get(n)(p));
+    return n === p || (/[*?]/.test(n) && globs.get(n)(p));
   }));
 }

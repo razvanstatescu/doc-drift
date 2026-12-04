@@ -53,3 +53,13 @@ export function truncatedReason(totalFiles: number | undefined, kept: number): s
     ? `This PR changed ${totalFiles} files; only the first ${kept} were checked`
     : `This PR changed more than ${kept} files; only the first ${kept} were checked`;
 }
+
+/** The relay cut this PR's diff before this file: whether the change is only formatting is unknown. */
+export function diffCutReason(): string {
+  return "This PR's diff was cut before this file, so it was checked by its path only";
+}
+
+/** Every file a glob anchor matched in the change left it. */
+export function globGoneReason(files: number, pattern: string): string {
+  return `All ${files} files this change touched under ${pattern} were removed or moved out of it`;
+}

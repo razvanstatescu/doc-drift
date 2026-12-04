@@ -1,0 +1,124 @@
+{
+  "id": "edge-30-glob-directory-removed",
+  "label": "drift",
+  "title": "Remove the legacy billing service",
+  "notes": "Every file under a normal glob anchor is deleted.",
+  "pages": [
+    {
+      "pageId": "legacy-billing",
+      "title": "Legacy billing service",
+      "storage": "<p>The legacy billing service sends invoices every night. Code: services/legacy-billing.</p>"
+    }
+  ],
+  "bindings": [
+    {
+      "id": "b-legacy-1",
+      "pageId": "legacy-billing",
+      "anchorType": "glob",
+      "weight": "normal",
+      "repo": "payments-api",
+      "pattern": "services/legacy-billing/**"
+    }
+  ],
+  "steps": [
+    {
+      "change": {
+        "source": "bitbucket",
+        "workspace": "nano-soft-dev",
+        "repoSlug": "payments-api",
+        "repoUuid": "{8c1f2a40-5f7e-4f0e-9a51-2a3b4c5d6e7f}",
+        "prId": 600,
+        "title": "Remove legacy billing",
+        "author": "Sam Rivera",
+        "mergeCommit": "m600",
+        "sourceBranch": "feature/x",
+        "destinationBranch": "main",
+        "defaultBranch": "main",
+        "files": [
+          {
+            "status": "removed",
+            "path": "services/legacy-billing/src/f0.ts",
+            "linesAdded": 0,
+            "linesRemoved": 80
+          },
+          {
+            "status": "removed",
+            "path": "services/legacy-billing/src/f1.ts",
+            "linesAdded": 0,
+            "linesRemoved": 80
+          },
+          {
+            "status": "removed",
+            "path": "services/legacy-billing/src/f2.ts",
+            "linesAdded": 0,
+            "linesRemoved": 80
+          },
+          {
+            "status": "removed",
+            "path": "services/legacy-billing/src/f3.ts",
+            "linesAdded": 0,
+            "linesRemoved": 80
+          },
+          {
+            "status": "removed",
+            "path": "services/legacy-billing/src/f4.ts",
+            "linesAdded": 0,
+            "linesRemoved": 80
+          },
+          {
+            "status": "removed",
+            "path": "services/legacy-billing/src/f5.ts",
+            "linesAdded": 0,
+            "linesRemoved": 80
+          },
+          {
+            "status": "removed",
+            "path": "services/legacy-billing/src/f6.ts",
+            "linesAdded": 0,
+            "linesRemoved": 80
+          },
+          {
+            "status": "removed",
+            "path": "services/legacy-billing/src/f7.ts",
+            "linesAdded": 0,
+            "linesRemoved": 80
+          },
+          {
+            "status": "removed",
+            "path": "services/legacy-billing/src/f8.ts",
+            "linesAdded": 0,
+            "linesRemoved": 80
+          },
+          {
+            "status": "removed",
+            "path": "services/legacy-billing/src/f9.ts",
+            "linesAdded": 0,
+            "linesRemoved": 80
+          },
+          {
+            "status": "removed",
+            "path": "services/legacy-billing/src/f10.ts",
+            "linesAdded": 0,
+            "linesRemoved": 80
+          },
+          {
+            "status": "removed",
+            "path": "services/legacy-billing/src/f11.ts",
+            "linesAdded": 0,
+            "linesRemoved": 80
+          }
+        ]
+      },
+      "expect": {
+        "outcome": "scored",
+        "flagged": [
+          {
+            "pageId": "legacy-billing"
+          }
+        ]
+      }
+    }
+  ],
+  "source": "edge",
+  "generatedBy": "review 2026-12-04 (detection reviewer)"
+}

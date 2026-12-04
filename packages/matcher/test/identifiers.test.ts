@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseUnifiedDiff } from '../src/index.js';
-import { isCodeShaped, removedIdentifiers, tokenize } from '../src/identifiers.js';
+import { isCodeShaped, isProseShaped, removedIdentifiers, tokenize } from '../src/identifiers.js';
 import { fileDiff } from './helpers.js';
 
 describe('tokenize', () => {
@@ -9,9 +9,11 @@ describe('tokenize', () => {
       'ROLLBACK_TIMEOUT',
       'scripts',
       'rollback.sh',
+      'rollback',
       'cleanup-on-fail',
       'then',
       'log.info',
+      'info',
       '--cleanup-on-fail',
     ]);
   });
@@ -19,13 +21,17 @@ describe('tokenize', () => {
   it('keeps HTTP routes whole, but not relative imports or URLs', () => {
     expect(tokenize("router.post('/v1/refunds', h); import x from '../db/pool.js'; fetch('https://acme.dev/v2/charges')")).toEqual([
       'router.post',
+      'router',
+      'post',
       'refunds',
       'import',
       'from',
       'pool.js',
+      'pool',
       'fetch',
       'https',
       'acme.dev',
+      'acme',
       'charges',
       '/v1/refunds',
     ]);
@@ -80,5 +86,17 @@ describe('removedIdentifiers', () => {
   it('still treats an identifier as used when a normal added line keeps it', () => {
     const diffs = parseUnifiedDiff(fileDiff('a.sh', ['run --count 3'], ['run --count 4 # renamed the variable only', 'run --count 5']));
     expect([...removedIdentifiers(diffs).codeShaped]).not.toContain('--count');
+  });
+});
+
+describe('review 2026-12-04: dotted access and prose-shaped words', () => {
+  it('dotted access also yields its parts, so process.env.ROLLBACK_TIMEOUT matches a page that says ROLLBACK_TIMEOUT', () => {
+    expect(tokenize('const t = process.env.ROLLBACK_TIMEOUT;')).toContain('ROLLBACK_TIMEOUT');
+    expect(tokenize('retries = settings.MAX_RETRIES')).toContain('MAX_RETRIES');
+    expect(tokenize('self.max_retries = 3')).toContain('max_retries');
+  });
+  it('prose-shaped tokens are told apart from code-shaped ones', () => {
+    for (const t of ['on-call', 'read-only', 'IMPORTANT', 'WARNING', 'PagerDuty', 'TypeScript']) expect(isProseShaped(t)).toBe(true);
+    for (const t of ['ROLLBACK_TIMEOUT', '--count', 'maxRetries', 'log.info', '/v1/refunds', 'payments-api2', 'HTTP2']) expect(isProseShaped(t)).toBe(false);
   });
 });

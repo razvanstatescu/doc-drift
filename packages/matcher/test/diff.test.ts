@@ -34,10 +34,11 @@ describe('parseUnifiedDiff', () => {
         oldPath: 'scripts/rollback.sh',
         removed: ['TIMEOUT="${ROLLBACK_TIMEOUT:-300}"'],
         added: ['TIMEOUT="${ROLLBACK_TIMEOUT_SECS:-300}"'],
+        groups: [{ removed: ['TIMEOUT="${ROLLBACK_TIMEOUT:-300}"'], added: ['TIMEOUT="${ROLLBACK_TIMEOUT_SECS:-300}"'] }],
         complete: true,
       },
-      { path: 'src/old.ts', removed: ['export const x = 1;'], added: [], complete: true },
-      { path: 'src/new.ts', removed: [], added: ['export const y = 2;'], complete: true },
+      { path: 'src/old.ts', removed: ['export const x = 1;'], added: [], groups: [{ removed: ['export const x = 1;'], added: [] }], complete: true },
+      { path: 'src/new.ts', removed: [], added: ['export const y = 2;'], groups: [{ removed: [], added: ['export const y = 2;'] }], complete: true },
     ]);
   });
 

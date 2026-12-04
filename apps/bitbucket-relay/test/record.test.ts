@@ -3,6 +3,7 @@ import { parseChangeRecord, verifyBody, signBody } from '@dds/shared';
 import {
   DIFF_FILE_LIMIT,
   MAX_HUNKS_BYTES,
+  budgetHunks,
   buildChangeRecord,
   collectDiffstat,
   dedupeKey,
@@ -319,5 +320,43 @@ describe('buildChangeRecord', () => {
     const { signature, timestamp } = signBody(secret, body);
     expect(signature).toMatch(/^[0-9a-f]{64}$/);
     expect(verifyBody(secret, body, signature, timestamp)).toEqual({ ok: true });
+  });
+});
+
+describe('budgetHunks (review 2026-12-04)', () => {
+  const PR = {
+    workspaceUuid: '{w}', repoUuid: '{r}', repoSlug: 'payments-api', prId: 9, title: 'T', author: 'A',
+    sourceHash: 's', destinationHash: 'd', mergeCommit: 'abcdef123456', sourceBranch: 'feature/x', destinationBranch: 'main',
+  };
+  const section = (path: string, lines: string[]) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1,${lines.length} +1,${lines.length} @@\n${lines.join('\n')}\n`;
+  const rename = section('src/config.ts', ['-export const t = num("ROLLBACK_TIMEOUT");', '+export const t = num("ROLLBACK_TIMEOUT_SECS");']);
+
+  it('a lock file that sorts first never pushes a real change out of the diff', () => {
+    const lock = section('backend/package-lock.json', Array.from({ length: 16000 }, (_, i) => `-    "dep-${i}": "^1.0.${i}",`)); // about 480 KB
+    const out = budgetHunks(lock + rename, 200_000);
+    expect(out.text).toContain('ROLLBACK_TIMEOUT_SECS');
+    expect(out.text).not.toContain('package-lock.json');
+    expect(out).toMatchObject({ truncated: true, dropped: ['backend/package-lock.json'] });
+  });
+
+  it('shares the budget fairly: every file keeps part of its diff, the small one keeps all of it', () => {
+    const big = (p: string) => section(p, Array.from({ length: 3000 }, (_, i) => `-line ${i} of ${p} with some padding text`));
+    const out = budgetHunks(big('src/a.ts') + big('src/b.ts') + rename + big('src/c.ts'), 100_000);
+    expect(Buffer.byteLength(out.text, 'utf8')).toBeLessThanOrEqual(100_000);
+    for (const p of ['src/a.ts', 'src/b.ts', 'src/c.ts']) expect(out.text).toContain(`diff --git a/${p}`);
+    expect(out.text).toContain('ROLLBACK_TIMEOUT_SECS');
+    expect(out.truncated).toBe(true);
+  });
+
+  it('leaves a diff under budget alone and says so', () => {
+    expect(budgetHunks(rename, 200_000)).toEqual({ text: rename, truncated: false, dropped: [] });
+  });
+
+  it('the record carries hunksTruncated only when the diff was cut', () => {
+    const lock = section('yarn.lock', Array.from({ length: 16000 }, (_, i) => `-dep-${i}@^1.0.${i}:`));
+    const cut = buildChangeRecord({ pr: PR, repo: { mainBranch: 'main' }, files: [], hunks: lock + rename });
+    expect(cut.hunksTruncated).toBe(true);
+    const whole = buildChangeRecord({ pr: PR, repo: { mainBranch: 'main' }, files: [], hunks: rename });
+    expect(whole.hunksTruncated).toBeUndefined();
   });
 });

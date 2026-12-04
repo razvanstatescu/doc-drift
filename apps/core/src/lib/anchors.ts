@@ -28,9 +28,14 @@ export type AnchorResult = { ok: true; value: NormalizedAnchor; warning?: string
 
 const REPO = /^(?:[a-z0-9_.-]+\/)?[a-z0-9_.-]+$|^\{[0-9a-f-]{36}\}$/;
 const JIRA_KEY = /^[A-Z][A-Z0-9]+-\d+$/;
-const GLOB_CHARS = /[*?[\]{}]/;
+/**
+ * A pattern is a glob when it has `*`, `?` or a brace list (`{a,b}`). Brackets alone are not: Next.js
+ * and SvelteKit name files `app/[id]/page.tsx`, and that is one file, not a character class.
+ */
+const isGlobPattern = (p: string) => /[*?]/.test(p) || /\{[^{}]*,[^{}]*\}/.test(p);
 // Unicode letters and digits are allowed: the matcher compares paths exactly (observation 2 of the QA run).
-const PATTERN_CHARS = /^[\p{L}\p{N}\p{M}_.*?/{}[\],@+=~-]+$/u;
+// ( ) and $ appear in route files: app/(marketing)/page.tsx (Next.js), routes/$id.tsx (Remix).
+const PATTERN_CHARS = /^[\p{L}\p{N}\p{M}_.*?/{}[\](),@+=~$-]+$/u;
 const MAX_PATTERN = 512;
 
 /** Strips `./` and leading slashes, like the matcher does. */
@@ -74,11 +79,11 @@ export function normalizeAnchor(input: AnchorInput): AnchorResult {
   if (pattern.length > MAX_PATTERN) return { ok: false, error: 'That path is too long.' };
   if (/\s/.test(pattern)) return { ok: false, error: 'Use a repo-relative path without spaces.' };
   if (pattern.split('/').includes('..')) return { ok: false, error: 'Use a repo-relative path without "..".' };
-  if (!PATTERN_CHARS.test(pattern)) return { ok: false, error: 'Use letters, digits and . _ - / * ? { } [ ] in the path.' };
+  if (!PATTERN_CHARS.test(pattern)) return { ok: false, error: 'Use letters, digits and . _ - / * ? { } [ ] ( ) $ in the path.' };
   // BUG-06: `deploy/helm/` is a folder: watch everything in it, as auto-suggest already does.
   if (pattern.endsWith('/')) pattern = `${pattern.replace(/\/+$/, '')}/**`;
   if (pattern === '**' || pattern === '/**') return { ok: false, error: 'To watch the whole repository, use the whole-repo anchor.' };
-  const anchorType = GLOB_CHARS.test(pattern) ? 'glob' : 'path';
+  const anchorType = isGlobPattern(pattern) ? 'glob' : 'path';
   const last = pattern.split('/').at(-1) ?? '';
   const warning =
     anchorType === 'path' && pattern.includes('/') && !last.includes('.') && !/^[A-Z][A-Za-z]*file$|^(?:LICENSE|README|Makefile|Dockerfile|Procfile|CODEOWNERS)$/.test(last)

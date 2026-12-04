@@ -1,4 +1,8 @@
-/** Default ignore globs (features.md, F13). Patterns without a slash match a file name at any depth. */
+/**
+ * Default ignore globs (features.md, F13). Patterns without a slash match a file name at any depth.
+ * The second group (review 2026-12-04) covers tests and lock files outside JavaScript; existing sites get
+ * them once through `withNewDefaults` in the core's settings store.
+ */
 export const DEFAULT_IGNORE_GLOBS: readonly string[] = [
   '**/*.test.*',
   '**/__tests__/**',
@@ -9,6 +13,13 @@ export const DEFAULT_IGNORE_GLOBS: readonly string[] = [
   '**/*.snap',
   '**/dist/**',
   '**/*.md',
+  '**/*.spec.*',
+  '**/*_test.go',
+  '**/test_*.py',
+  '**/*_test.py',
+  '**/*_spec.rb',
+  'go.sum',
+  'bun.lockb',
 ];
 
 /** Sensitivity presets: the minimum score for a drift event. */

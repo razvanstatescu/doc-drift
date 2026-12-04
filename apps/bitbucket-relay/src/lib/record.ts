@@ -1,6 +1,6 @@
 // Pure helpers that turn a Bitbucket "pull request merged" event plus REST data into a ChangeRecord.
 // Nothing in this file imports Forge, so it runs under Vitest unchanged.
-import { CHANGE_RECORD_LIMITS, type BitbucketChangeRecord, type ChangedFile, type FileStatus } from '@dds/shared';
+import { CHANGE_RECORD_LIMITS, isBulkyDiffPath, type BitbucketChangeRecord, type ChangedFile, type FileStatus } from '@dds/shared';
 
 /** Files kept in one change record. Matches the shared validator's cap. */
 export const MAX_FILES = CHANGE_RECORD_LIMITS.maxFiles;
@@ -245,6 +245,58 @@ export function trimUtf8(text: string, maxBytes: number = MAX_HUNKS_BYTES): { te
   return { text: trimmed, bytes: cut, truncated: true };
 }
 
+/** One file's part of a unified diff: from its `diff --git` line up to the next one. */
+interface DiffSection {
+  path: string;
+  text: string;
+  bytes: number;
+}
+
+function splitDiff(diff: string): DiffSection[] {
+  const starts = [...diff.matchAll(/^diff --git /gm)].map((m) => m.index ?? 0);
+  if (starts.length === 0) return [{ path: '', text: diff, bytes: Buffer.byteLength(diff, 'utf8') }];
+  if (starts[0] !== 0) starts.unshift(0);
+  return starts.map((start, i) => {
+    const text = diff.slice(start, starts[i + 1] ?? diff.length);
+    const head = /^diff --git (?:"?a\/)?(.+?)"? (?:"?b\/)?(.+?)"?$/m.exec(text);
+    return { path: head?.[2] ?? head?.[1] ?? '', text, bytes: Buffer.byteLength(text, 'utf8') };
+  });
+}
+
+/**
+ * Fits a unified diff into `maxBytes` (review 2026-12-04). Spending the budget in path order let a
+ * lock file that sorts first push every later file out, so their identifiers were never seen. Instead:
+ * 1. drop sections for lock files, build output, minified bundles and snapshots (the core ignores them);
+ * 2. if it is still too big, give every remaining file a fair share (small files keep all of theirs,
+ *    the rest split what is left), each cut after a full line.
+ * `truncated` is true whenever a section was dropped or cut, so the core knows the diff is partial.
+ */
+export function budgetHunks(diff: string, maxBytes: number = MAX_HUNKS_BYTES): { text: string; truncated: boolean; dropped: string[] } {
+  if (Buffer.byteLength(diff, 'utf8') <= maxBytes) return { text: diff, truncated: false, dropped: [] };
+  const sections = splitDiff(diff);
+  const dropped = sections.filter((s) => s.path && isBulkyDiffPath(s.path)).map((s) => s.path);
+  const kept = sections.filter((s) => !(s.path && isBulkyDiffPath(s.path)));
+  const total = kept.reduce((n, s) => n + s.bytes, 0);
+  if (total <= maxBytes) return { text: kept.map((s) => s.text).join(''), truncated: true, dropped };
+  // Water-filling: smallest first, each takes at most an equal share of what is left.
+  const alloc = new Map<DiffSection, number>();
+  let left = maxBytes;
+  const bySize = [...kept].sort((a, b) => a.bytes - b.bytes);
+  bySize.forEach((s, i) => {
+    const share = Math.floor(left / (bySize.length - i));
+    const take = Math.min(s.bytes, share);
+    alloc.set(s, take);
+    left -= take;
+  });
+  const text = kept
+    .map((s) => {
+      const budget = alloc.get(s) ?? 0;
+      return budget >= s.bytes ? s.text : trimUtf8(s.text, budget).text;
+    })
+    .join('');
+  return { text, truncated: true, dropped };
+}
+
 /** Repository facts from `GET /2.0/repositories/{ws}/{repo}?fields=mainbranch.name,full_name,slug`. */
 export interface RepoInfo {
   mainBranch?: string;
@@ -308,6 +360,10 @@ export function buildChangeRecord(input: {
     const total = Math.max(input.totalFiles ?? 0, files.length);
     if (total > record.files.length) record.totalFiles = total;
   }
-  if (hunks !== undefined && hunks.length > 0) record.hunks = trimUtf8(hunks).text;
+  if (hunks !== undefined && hunks.length > 0) {
+    const fitted = budgetHunks(hunks);
+    record.hunks = fitted.text;
+    if (fitted.truncated) record.hunksTruncated = true;
+  }
   return record;
 }

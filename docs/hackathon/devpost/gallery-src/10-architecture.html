@@ -1,0 +1,94 @@
+<!doctype html>
+<!-- Devpost gallery image 10 (3:2): how Doc Drift works. Every box states what the code does (manifests,
+     packages/matcher, apps/bitbucket-relay); numbers from test report phase 6 (2026-12-16).
+     Render: node scripts/site/render-devpost-gallery.mjs -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Spline+Sans:wght@400;500;600&family=Spline+Sans+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; }
+  body {
+    width: 1440px; height: 960px; overflow: hidden; position: relative; box-sizing: border-box;
+    background: radial-gradient(1100px 700px at 50% 0%, #0e3d48 0%, #072630 62%), #072630;
+    color: #f2f6f7; font-family: 'Spline Sans', sans-serif; -webkit-font-smoothing: antialiased;
+  }
+  .top { position: absolute; left: 64px; top: 52px; right: 64px; display: flex; align-items: center; gap: 16px; }
+  .top img { width: 46px; height: 46px; }
+  .top h1 { margin: 0; font-size: 36px; font-weight: 600; letter-spacing: -0.02em; }
+  .top p { margin: 0 0 0 auto; font-size: 18px; color: #9db8be; text-align: right; line-height: 26px; }
+  .box { position: absolute; box-sizing: border-box; background: #0e3d48; border: 1px solid #1d5360; border-radius: 14px; padding: 18px 20px; }
+  .box.core { background: #0b3440; border-color: #4f8994; }
+  .chip { display: inline-block; font: 500 14px 'Spline Sans Mono', monospace; color: #9db8be; border: 1px solid #1d5360; border-radius: 6px; padding: 2px 8px; margin-bottom: 10px; }
+  .t { font-size: 21px; font-weight: 600; line-height: 27px; margin-bottom: 6px; }
+  .b { font-size: 16.5px; line-height: 24px; color: #c8d8dc; }
+  .b code, .row code { font-family: 'Spline Sans Mono', monospace; font-size: 15px; color: #f2f6f7; }
+  .row { display: flex; gap: 12px; align-items: baseline; padding: 11px 0; border-top: 1px solid #1d5360; font-size: 16.5px; line-height: 24px; color: #c8d8dc; }
+  .row:first-of-type { border-top: 0; }
+  .row b { color: #f2f6f7; font-weight: 600; min-width: 150px; }
+  .badge { display: inline-flex; align-items: center; gap: 8px; background: #ffb224; color: #072630; font-weight: 600; font-size: 15px; border-radius: 6px; padding: 3px 10px; }
+  .badge svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.75; fill: none; stroke-linecap: round; }
+  svg.arrows { position: absolute; inset: 0; width: 1440px; height: 960px; }
+  .foot { position: absolute; left: 64px; right: 64px; bottom: 40px; display: flex; gap: 14px; }
+  .stat { flex: 1; border: 1px solid #1d5360; border-radius: 12px; padding: 12px 16px; }
+  .stat .n { font-size: 24px; font-weight: 600; }
+  .stat .l { font-size: 14.5px; color: #9db8be; line-height: 20px; margin-top: 2px; }
+</style>
+</head>
+<body>
+  <div class="top"><img src="../../../../brand/logos/doc-drift-icon.svg" alt=""><h1>How Doc Drift works</h1>
+    <p>Detection is deterministic: no LLM decides what is stale.<br>AI runs only when a person clicks Propose fix.</p></div>
+
+  <svg class="arrows" viewBox="0 0 1440 960" fill="none" stroke="#4f8994" stroke-width="2">
+    <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#4f8994" stroke="none"/></marker></defs>
+    <path d="M214 262 V292" marker-end="url(#a)"/>
+    <path d="M370 380 H486" marker-end="url(#a)"/>
+    <path d="M370 640 H486" marker-end="url(#a)"/>
+    <path d="M966 300 H1006" marker-end="url(#a)"/>
+    <path d="M966 610 H1006" marker-end="url(#a)"/>
+  </svg>
+
+  <div class="box" style="left:64px; top:140px; width:306px; height:122px">
+    <span class="chip">Bitbucket</span>
+    <div class="t">Pull request merged into main</div>
+  </div>
+  <div class="box" style="left:64px; top:296px; width:306px; height:236px">
+    <span class="chip">Forge app · Bitbucket</span>
+    <div class="t">Doc Drift relay</div>
+    <div class="b">Reads the diffstat and diff, drops bulky files such as lockfiles first, keeps a fair 200 KB, and signs each change record (HMAC with a timestamp).</div>
+  </div>
+  <div class="box" style="left:64px; top:562px; width:306px; height:196px">
+    <span class="chip">Jira</span>
+    <div class="t">Anchored issue changes</div>
+    <div class="b">Done or Won't Do, fix version, component, parent, description, deletion.</div>
+  </div>
+
+  <div class="box core" style="left:490px; top:140px; width:476px; height:618px">
+    <span class="chip">Forge app · Confluence, Jira optional</span>
+    <div class="t" style="margin-bottom:10px">Doc Drift</div>
+    <div class="row"><b>Ingest</b><span>A static web trigger checks the signature and a ±300 s window; product-event triggers for Jira and page lifecycle.</span></div>
+    <div class="row"><b>Match</b><span>A queue runs the deterministic matcher: path and glob anchors, identifiers the page mentions, renames and reverts; comment and formatter changes count less.</span></div>
+    <div class="row"><b>Store</b><span>Forge SQL for anchors, changes and drift events; KVS for settings and the relay secret.</span></div>
+    <div class="row"><b>Escalate</b><span>Scheduled: Stale after 7 days unreviewed; diffs deleted after 30 days.</span></div>
+    <div class="row"><b>Publish</b><span>Byline state goes into a content property, so a page view runs no function.</span></div>
+  </div>
+
+  <div class="box" style="left:1010px; top:140px; width:366px; height:300px">
+    <span class="chip">Confluence</span>
+    <div class="t">Byline <span class="badge"><svg viewBox="0 0 20 20"><path d="M3 7h9.5M7.5 13H17"/></svg>Possibly stale</span></div>
+    <div class="b">Review panel: what changed, affected sections, quick fix (no AI), Mark verified, Dismiss, Snooze, Create Jira task. Drift dashboard per space.</div>
+  </div>
+  <div class="box" style="left:1010px; top:470px; width:366px; height:288px">
+    <span class="chip">Rovo and MCP</span>
+    <div class="t">Agents</div>
+    <div class="b">Drift Reviewer (Rovo agent and skill) drafts a fix; a person accepts it; the page is edited as that person. <code>check-page-freshness</code>, <code>find-docs-for-path</code>, <code>list-stale-pages</code> over MCP, as the signed-in person.</div>
+  </div>
+
+  <div class="foot">
+    <div class="stat"><div class="n">1.00 / 0.94</div><div class="l">precision / recall on 45 eval scenarios</div></div>
+    <div class="stat"><div class="n">8 to 12 s</div><div class="l">real Bitbucket merge to flagged page</div></div>
+    <div class="stat"><div class="n">694</div><div class="l">unit tests, plus live suites on a real site</div></div>
+    <div class="stat"><div class="n">0</div><div class="l">LLM calls in detection</div></div>
+  </div>
+</body>
+</html>

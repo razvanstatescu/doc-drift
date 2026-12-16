@@ -1,0 +1,63 @@
+<!doctype html>
+<!-- Devpost gallery image 07 (3:2). The two responses are real doc-drift MCP output (development app), called from a
+     coding agent (Claude Code) against the demo site on 2026-12-16: list-stale-pages at 11:30 UTC, before the demo
+     replay flagged the runbook; check-page-freshness at 11:32:09 UTC, after it (the runbook was marked verified at
+     11:32:13). Fields are a subset, values unchanged ("…" marks cuts).
+     Render: node scripts/site/render-devpost-gallery.mjs -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Spline+Sans:wght@400;500;600&family=Spline+Sans+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; }
+  body {
+    width: 1440px; height: 960px; overflow: hidden; position: relative; box-sizing: border-box; padding: 64px 72px;
+    background: radial-gradient(1100px 700px at 88% 8%, #0e3d48 0%, #072630 62%), #072630;
+    color: #f2f6f7; font-family: 'Spline Sans', sans-serif; -webkit-font-smoothing: antialiased;
+  }
+  header { display: flex; align-items: center; gap: 18px; }
+  header img { width: 52px; height: 52px; }
+  header .name { font-size: 24px; font-weight: 600; }
+  h1 { margin: 30px 0 8px; font-size: 44px; line-height: 52px; font-weight: 600; letter-spacing: -0.02em; }
+  .sub { margin: 0 0 30px; font-size: 21px; line-height: 30px; color: #9db8be; max-width: 1150px; }
+  .term { background: #05191f; border: 1px solid #1d5360; border-radius: 14px; overflow: hidden; }
+  .bar { display: flex; gap: 8px; padding: 14px 18px; border-bottom: 1px solid #1d5360; }
+  .bar i { width: 12px; height: 12px; border-radius: 50%; background: #1d5360; display: block; }
+  .bar span { margin-left: 12px; font: 500 16px 'Spline Sans Mono', monospace; color: #9db8be; }
+  .body { padding: 22px 28px 26px; }
+  .call { font: 600 19.5px/31px 'Spline Sans Mono', monospace; }
+  pre.res { margin: 6px 0 22px 10px; padding: 2px 0 2px 22px; border-left: 2px solid #1d5360; font: 400 19px/31px 'Spline Sans Mono', monospace; color: #d6e4e7; white-space: pre; }
+  pre.res:last-child { margin-bottom: 0; }
+  .call { color: #f2f6f7; }
+  .tool { color: #5fb3bf; }
+  .k { color: #9db8be; }
+  .s { color: #f2f6f7; }
+  .warn { color: #ffb224; font-weight: 600; }
+  .stale { color: #ff7a66; }
+  .dim { color: #4f8994; }
+</style>
+</head>
+<body>
+  <header><img src="../../../../brand/logos/doc-drift-icon.svg" alt=""><span class="name">Doc Drift</span></header>
+  <h1>Coding agents check a page before they cite it</h1>
+  <p class="sub">The same tools Rovo uses, served over MCP (<code style="font-family:'Spline Sans Mono'">rovo:mcp</code>). They run as the signed-in person, and every answer carries a cite policy.</p>
+  <div class="term">
+    <div class="bar"><i></i><i></i><i></i><span>MCP client · server doc-drift</span></div>
+<div class="body">
+  <div class="call">● <span class="tool">check-page-freshness</span> <span class="k">{ "pageId": "2720100" }</span></div>
+  <pre class="res"><span class="k">"title":</span> <span class="s">"Payments rollback runbook"</span>, <span class="k">"status":</span> <span class="warn">"possibly_stale"</span>, <span class="k">"citePolicy":</span> <span class="s">"cite_with_caveat"</span>,
+<span class="k">"openDrift":</span> <span class="s">PR #482 "scripts/rollback.sh renamed to scripts/rollback-v2.sh"</span> <span class="k">high</span>,
+             <span class="s">PR #482 "deploy/helm/values.yaml changed: 1 line added, 1 removed"</span> <span class="k">medium</span>,
+<span class="k">"guidance":</span> <span class="s">"Payments rollback runbook" is Possibly stale. Do not present steps from this
+             page as current. Cite with caveat: what it describes changed in PR #482 on
+             2026-12-16, after it was last verified. Affected: "Steps".</span> <span class="dim">…</span></pre>
+  <div class="call">● <span class="tool">list-stale-pages</span> <span class="k">{ "spaceKey": "PLAT" }</span></div>
+  <pre class="res"><span class="s">Scale payment workers   </span>  <span class="stale">Stale</span>  <span class="k">"do_not_cite"</span>
+<span class="s">Refunds API guide       </span>  <span class="stale">Stale</span>  <span class="k">"do_not_cite"</span>
+<span class="s">Payments codebase tour  </span>  <span class="stale">Stale</span>  <span class="k">"do_not_cite"</span>  <span class="dim">… 2 more</span>
+<span class="k">"guidance":</span> <span class="s">"5 pages are Possibly stale or Stale … Do not present steps from them
+             as current. Call check-page-freshness for the caveat before citing one."</span> <span class="dim">…</span></pre>
+</div>
+  </div>
+</body>
+</html>

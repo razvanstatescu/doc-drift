@@ -14,7 +14,7 @@ Codegeist 2026. Build window Nov 10 to Dec 22, 2026. For the rules and deadlines
 | Dec 12 | Share links (core + relay) generated from production and tested on a clean site by someone outside the team ([distribution.md](distribution.md)) |
 | **Dec 18** | **Feature freeze** |
 | Dec 18 to 19 | Record the video |
-| Dec 19 | Open-source the repo (github.com/razvanstatescu/doc-drift, private until then): pick a licence, scan history for secrets, check that docs hold nothing private, write the README |
+| Dec 19 | Open-source the repo (github.com/razvanstatescu/doc-drift, private until then): pick a licence, scan history for secrets, check that docs hold nothing private, write the README. **Update 2026-12-16:** the repository is already public (GitHub API) and the website is live; a pattern scan of the full history (Atlassian, GitHub, Anthropic, AWS tokens, private keys, `.env` values) found no credentials. Licence and root README still to do |
 | Dec 20 | Devpost text |
 | **Dec 21** | **Submit to Devpost** |
 | Dec 22, 12:00 PM PT | Official deadline. Buffer only. |

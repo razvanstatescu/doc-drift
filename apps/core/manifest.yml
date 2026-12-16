@@ -424,6 +424,16 @@ app:
     memoryMB: 256
     architecture: arm64
   id: ari:cloud:ecosystem::app/12e968a1-a45d-4524-ba28-d47e2315db1a
+  # Required from 5 Jan 2027 for apps with rovo:skill or rovo:mcp (forge lint MANIFEST_INVALID_RULE).
+  # tag <= 8 chars (prefixed to skill names), description <= 100, keywords <= 50 combined.
+  rovo:
+    tag: docdrift
+    description: Checks if Confluence pages still match the code and Jira work they describe, before agents cite them
+    keywords:
+      - doc-freshness
+      - stale-docs
+      - confluence
+      - code-drift
   compatibility:
     confluence:
       required: true

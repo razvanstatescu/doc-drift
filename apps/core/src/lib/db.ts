@@ -200,18 +200,33 @@ export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]![0];
 const SCHEMA_KEY = 'dds-schema-version';
 
 /**
- * On a fresh install the migration consumer and the first resolver can run the same `ALTER TABLE
- * ADD COLUMN` at once; the loser gets "Duplicate column" while the winner records it. Wait and run
- * again: the second run finds it recorded.
+ * On a fresh install several runs can apply the same `ALTER TABLE ADD COLUMN` at once: one migration
+ * consumer per installed Atlassian app (Confluence and Jira each send `installed`) plus the first
+ * resolver. The loser fails while the winner records the migration. Wait and run again: the next run
+ * skips what is recorded.
+ *
+ * Forge SQL often reports the loser only as `MigrationExecutionError` ("Failed to execute migration
+ * with name v007_…") with an "Unknown SQL execution error" cause, not "Duplicate column" (seen live on
+ * a clean site, 2026-12-16), so any migration failure is retried. Migrations are idempotent through
+ * `__migrations`, and a DDL that is really broken still fails after the last attempt.
  */
-export async function applyMigrationsTolerant(attempts = 4): Promise<unknown> {
+export function isRetryableMigrationError(e: unknown): boolean {
+  const err = e as { name?: string; message?: string; migrationName?: string; cause?: { message?: string } } | undefined;
+  const text = `${err?.name ?? ''} ${err?.message ?? e} ${err?.cause?.message ?? ''}`;
+  return Boolean(err?.migrationName) || /MigrationExecutionError|failed to execute migration|duplicate (column|key)|already exists|unknown sql execution error|information schema is changed/i.test(text);
+}
+
+// Up to 8 attempts with growing, jittered waits (about 15 s in all, inside the 25 s resolver limit).
+// Without jitter the concurrent runs retry in step and collide again (seen live: one run needed 4).
+export async function applyMigrationsTolerant(attempts = 8, baseDelayMs = 500): Promise<unknown> {
   for (let i = 1; ; i++) {
     try {
       return await applyMigrations();
     } catch (e) {
-      const msg = String((e as Error)?.message ?? e);
-      if (i >= attempts || !/duplicate (column|key)|already exists/i.test(msg)) throw e;
-      await new Promise((r) => setTimeout(r, 750 * i));
+      if (i >= attempts || !isRetryableMigrationError(e)) throw e;
+      console.warn(`DDS_MIGRATE concurrent run, retry ${i}: ${String((e as Error)?.message ?? e).slice(0, 160)}`);
+      const wait = Math.min(baseDelayMs * i, baseDelayMs * 4) + Math.random() * baseDelayMs * 2;
+      await new Promise((r) => setTimeout(r, wait));
     }
   }
 }

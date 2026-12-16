@@ -53,4 +53,4 @@ For our own surfaces (website, docs, decks, dashboard mockups). Inside Confluenc
 - **Confluence page:** the byline badge with a tooltip, and an optional banner reading "Agents won't trust this page until it's reviewed."
 - **Agent answer:** the Drift Reviewer reply to "How do I roll back payments-api?" with a page citation chip showing the state.
 - **Coding agent over MCP:** a terminal transcript. The user asks "Before I edit deploy/helm/values.yaml, which docs describe it?" and the agent calls `doc-drift · find-docs-for-path (payments-api, deploy/helm/values.yaml)`. Results: Payments rollback runbook, `possibly_stale`; Scaling payment workers, `verified`. Then: "I'll update the runbook in the same PR."
-- **Video title and Devpost thumbnail:** "Doc Drift. Catch the slip before your agents do. Built on Forge for Codegeist 2026."
+- **Video title and Devpost thumbnail:** "Doc Drift. Docs that know when the code moved." The Devpost thumbnail is [docs/hackathon/devpost/thumbnail.png](../docs/hackathon/devpost/thumbnail.png) (3:2), from `social-card/devpost-thumbnail.html`.

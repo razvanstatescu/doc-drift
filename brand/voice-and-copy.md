@@ -23,7 +23,7 @@ Calm, specific, on watch. Say what changed, where and when, with numbers. Never 
 
 - Primary: **Docs that know when the code moved.**
 - Section/deck title: **Catch the slip.**
-- Video/Devpost thumbnail: **Catch the slip before your agents do.**
+- Video/Devpost thumbnail: the primary tagline. ("Catch the slip before your agents do." was dropped on 2026-11-17: 2 of 4 test viewers could not parse it, video/V5.md.)
 - Vision line (video close): "Docs that agents can trust, because they know when to stop trusting them."
 - Pitch lead: "Agents should not cite docs that the code has already invalidated."
 - Mood words: Calm. Precise. On watch. Specific. A person decides.

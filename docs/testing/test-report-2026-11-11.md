@@ -2,6 +2,30 @@
 
 QA run against core 4.16.0 and relay version 2 in development (one-atlas-jzzf, DDSTEST space, sandbox repo `nano-soft-dev/qa-sandbox` for crafted records, `qa/` files in `nano-soft-dev/payments-api` for real merges). Plan: [test-plan.md](test-plan.md). No app source was changed and nothing was deployed.
 
+## Phase 6 (2026-12-16, pre-submission: merge, production, clean site)
+
+`fix/review-2026-12` merged into main (D43 to D45 confirmed). Development core 5.13.0; production core 2.2.0 (built with `prepare-core-production.sh`, no dev driver) and relay 2.0.0. Both report as minor versions on top of the same scopes.
+
+| Check | Result |
+| --- | --- |
+| Vitest | shared 14, matcher 226, core 397 (4 new: fresh-install migrations), relay 57 |
+| Matcher eval | 45 of 45 scenarios, precision 1.00, recall 0.94 (unchanged) |
+| Live matrix (`run_matrix.py all`, development) | 107 pass, 0 fail, 16 observations (the same set as phase 5) |
+| Phase 2 suite (`phase2.py all`) | 40 of 40; PLAT demo state unchanged |
+| Real merges (payments-api, `qa/smoke/`) | PR #487 (add) and #489 flagged the anchored DDSTEST page 12 s after the merge; PR #488 and #490 (flag renamed) flagged it in 8 s with "Page mentions --count, removed in PR #…". Files and pages cleaned up |
+| Demo replay on the demo site (browser) | Settings, Replay seeded PR #482: "7 pages anchored to its files update within a minute"; PLAT runbook Possibly stale, review panel, Mark verified. PLAT restored to its baseline |
+| MCP (Claude Code, development) | check-page-freshness, list-stale-pages, find-docs-for-path answer correctly |
+| `forge lint` | New warning: `app.rovo` required from 5 Jan 2027 for `rovo:skill` and `rovo:mcp`. Added (`tag: docdrift`); lint clean |
+| **Clean site, production** (doc-drift-judge-test.atlassian.net, free developer site, created 2026-12-16) | Installed with the CLI into Confluence and Jira. First badge click: **"Couldn't load the drift for this page. Failed to execute migration with name v007_drift_event_closed_by"**. Cause: two `installed` events (one per Atlassian app) plus the first resolver ran the same ALTER TABLE at once; Forge SQL reported the loser as `MigrationExecutionError` with an unknown cause, which the duplicate-column retry missed. **Fixed** (any migration failure retried, 8 attempts, jittered waits) and re-tested on two fresh reinstalls: the race recurred in the logs and was absorbed; the first panel open took 14 s with no error |
+| Clean site, judge flow (production 2.2.0) | Badge (Unanchored), suggestion `scripts/rollback.sh` with repository `payments-api`, Save and mark verified; Settings (relay Not connected, steps), Replay seeded PR #482 ("1 page anchored…"); page Possibly stale; review panel; Quick fix "Replaced scripts/rollback.sh with scripts/rollback-v2.sh in 1 place" (page version 2, message "Doc Drift: renamed scripts/rollback.sh to scripts/rollback-v2.sh for PR #482", code macro and `<code>` kept, anchor moved); Drift dashboard (1 of 4 anchored); Rovo chat with Drift Reviewer: "Payments rollback runbook is Verified. Safe to cite." |
+| Developer Console | Apps renamed from "Doc Drift Sentinel" / "Doc Drift Sentinel Relay" to "Doc Drift" / "Doc Drift relay", with descriptions. Distribution still "Not sharing" |
+
+Found: Rovo chat and the Drift Reviewer agent work on a free developer site (`go.atlassian.com/cloud-dev`), which the November community reports said lacked Rovo.
+
+Not done: share links (Razvan, Developer Console), MCP against the production install, Propose fix (AI) on production, the relay in production.
+
+Test data left: doc-drift-judge-test.atlassian.net (space SD, page 425988 "Payments rollback runbook", production installed). Keep it as the clean-site test bed.
+
 ## Phase 5 (2026-12-04, the December review, core 5.9.0)
 
 Four independent reviewers read the code: backend correctness, security and the agent surface, UI and accessibility, and detection edge cases. They found 0 Critical and 0 High security issues, and about 45 fixable defects or improvements; 5 of them were reproduced as data loss or silent loss of detection. The fixes are D43 (detection), D44 (accepting a fix never loses markup) and D45 (trust and lifecycle), on branch `fix/review-2026-12`.

@@ -25,6 +25,7 @@ Devpost URLs: rules `https://codegeist2026.devpost.com/rules`, overview `https:/
 Practical deadlines derived from Atlassian docs (see section 6):
 - Marketplace partner verification (one-time): 2 to 3 business days. Verified: https://developer.atlassian.com/platform/marketplace/app-approval-security-workflow/
 - Forge demo sites expire 90 days after provisioning. A site provisioned before about Nov 6 expires before judging ends on Feb 3. Verified: https://developer.atlassian.com/platform/forge/provision-a-demo-development-site/
+- **Update 2026-12-16: Rovo works on a new free developer site.** A site created that day from `go.atlassian.com/cloud-dev` (doc-drift-judge-test) showed Ask Rovo, listed our Drift Reviewer agent once the production app was installed, and the agent answered. **Verified** by our own test (test report phase 6). Older free sites may differ.
 
 ## 2. Submission requirements
 

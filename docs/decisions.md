@@ -238,7 +238,7 @@ It is plain CSS and JS, with no library and no scroll listeners. Page-to-page vi
 - `shared/format.ts:604`: "changes to anchored code" also counts Jira.
 
 ### D43. Detection after the December review: evidence the matcher missed, noise it raised, and a fair diff budget
-2026-12-04 · Built on `fix/review-2026-12` (core 5.9.0 and the relay, development, 2026-12-04); Razvan to confirm
+2026-12-04 · Built on `fix/review-2026-12` (core 5.9.0 and the relay, development, 2026-12-04); confirmed by Razvan and merged into main 2026-12-16
 Four independent reviewers (backend, security and agent surface, UI, detection) read the code on 2026-12-04. The detection reviewer added 5 realistic scenarios that the matcher failed (eval 0.94 / 0.83 with them). Changes:
 - **Dotted access counts.** `process.env.ROLLBACK_TIMEOUT`, `settings.MAX_RETRIES` and `self.max_retries` yield their parts too, on both the diff and the page side.
 - **Prose-shaped words need code.** Hyphenated words (`on-call`), all-caps words without `_` or digits (`IMPORTANT`) and CamelCase words (`PagerDuty`) count as removed-identifier evidence only when the page has them in code. A comment rewording no longer flags runbooks that say "on-call".
@@ -254,7 +254,7 @@ Four independent reviewers (backend, security and agent surface, UI, detection) 
 Eval: 45 scenarios, precision 1.00 and recall 0.94; hand-written, demo and Jira sets 1.00 / 1.00; the only misses are edge-20's 2 accepted ones. Detail: [architecture/detection.md](architecture/detection.md).
 
 ### D44. Accepting a fix edits words, never markup it would lose
-2026-12-04 · Built on `fix/review-2026-12` (core 5.9.0); Razvan to confirm
+2026-12-04 · Built on `fix/review-2026-12` (core 5.9.0); confirmed by Razvan and merged into main 2026-12-16
 The backend review reproduced data loss on the only path that writes page text: accepting a draft deleted plain and smart links (with their URLs), orphaned inline comments, deleted dates and a nested list, flattened bold and code, broke YAML indentation, and applied a stale draft to a different block. Now:
 - A draft is applied as **word-level edits**: each changed word is replaced inside its own run of text, so links, comment markers, code and bold around it stay.
 - An edit that would cut a link, a comment marker, a date, a macro or block structure, insert words where an invisible object (a status lozenge, an emoticon) sits, or replace formatted words with plain text, is **refused** (`unsupported_span`: "Edit the page by hand"). Rewriting a whole block as plain text is allowed only when it has no markup.
@@ -264,7 +264,7 @@ The backend review reproduced data loss on the only path that writes page text: 
 Tests: `apps/core/test/page-write-safety.test.ts`; the QA edge cases for BUG-05 now expect formatting to survive.
 
 ### D45. Trust and lifecycle fixes from the December review
-2026-12-04 · Built on `fix/review-2026-12` (core 5.9.0); Razvan to confirm
+2026-12-04 · Built on `fix/review-2026-12` (core 5.9.0); confirmed by Razvan and merged into main 2026-12-16
 - **Renamed anchors stay visible and keep working.** Open rename proposals show in every layout of the badge modal, not only while changes are open. Until someone moves or keeps the anchor, matching also watches the new path under the same binding, so a page verified after a rename is not silently deaf to later edits. Accepting the last step of a rename chain (v1 to v2 to v3) moves the anchor to the end.
 - **Mark verified closes only the changes the panel showed**; one that flagged while the panel was open stays open.
 - **Stop watching** closes the anchor's other changes it no longer watches.
